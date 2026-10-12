@@ -1,0 +1,47 @@
+# === FaceTrack Pro - Dependencies ===
+# Python 3.14 compatible (best effort)
+
+# === Web Framework ===
+fastapi==0.115.0
+uvicorn[standard]==0.32.0
+python-multipart==0.0.12
+jinja2==3.1.4
+
+# === Database ===
+sqlalchemy==2.0.36
+alembic==1.14.0
+# psycopg2-binary==2.9.10  # فاز ۲ به بعد (PostgreSQL)
+
+# === Auth & Security ===
+python-jose[cryptography]==3.3.0
+passlib[bcrypt]==1.7.4
+python-dotenv==1.0.1
+
+# === Validation ===
+pydantic==2.10.3
+pydantic-settings==2.6.1
+email-validator==2.2.0
+
+# === Computer Vision ===
+opencv-python==4.10.0.84
+numpy==2.1.3
+pillow==11.0.0
+
+# === Face Recognition (فعلاً کامنت، بعداً تست میکنیم) ===
+# insightface==0.7.3
+# onnxruntime-gpu==1.20.1
+# mediapipe==0.10.18
+
+# === Testing ===
+pytest==8.3.4
+pytest-asyncio==0.24.0
+httpx==0.28.1
+pytest-cov==6.0.0
+
+# === Code Quality ===
+ruff==0.8.4
+black==24.10.0
+mypy==1.13.0
+
+# === Utilities ===
+python-dateutil==2.9.0.post0
