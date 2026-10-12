@@ -2,7 +2,7 @@
 FaceTrack Pro - Health Check Tests
 """
 
-import pytest
+
 from fastapi.testclient import TestClient
 
 from app.main import app
