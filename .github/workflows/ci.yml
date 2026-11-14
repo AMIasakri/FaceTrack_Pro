@@ -44,3 +44,5 @@ jobs:
       - name: Test with pytest
         run: |
           pytest tests/ -v --cov=app --cov-report=term-missing
+
+# trigger registration
