@@ -5,11 +5,9 @@ Loads settings from environment variables (.env file)
 
 from functools import lru_cache
 from pathlib import Path
-from typing import List
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
 
 # === Project Paths ===
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -70,12 +68,10 @@ class Settings(BaseSettings):
     ADMIN_PASSWORD: str = Field(default="change-this-password")
 
     # === CORS ===
-    ALLOWED_ORIGINS: str = Field(
-        default="http://localhost:3000,http://localhost:8000"
-    )
+    ALLOWED_ORIGINS: str = Field(default="http://localhost:3000,http://localhost:8000")
 
     @property
-    def allowed_origins_list(self) -> List[str]:
+    def allowed_origins_list(self) -> list[str]:
         """Parse ALLOWED_ORIGINS into a list."""
         return [origin.strip() for origin in self.ALLOWED_ORIGINS.split(",")]
 
