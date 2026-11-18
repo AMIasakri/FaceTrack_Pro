@@ -1,0 +1,44 @@
+# === Python ===
+__pycache__/
+*.py[cod]
+*.so
+.Python
+venv/
+env/
+.venv/
+
+# === Data (مهم!) ===
+data/
+*.db
+*.sqlite
+*.sqlite3
+
+# === Environment ===
+.env
+.env.local
+
+# === IDE ===
+.vscode/
+.idea/
+*.swp
+
+# === Git ===
+.git/
+.gitignore
+
+# === Testing ===
+.pytest_cache/
+.coverage
+htmlcov/
+
+# === Docs ===
+docs/
+*.md
+!README.md
+
+# === OS ===
+Thumbs.db
+.DS_Store
+
+# === Frontend test ===
+test_image.jpg

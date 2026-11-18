@@ -1,0 +1,26 @@
+version: "3.9"
+
+services:
+  facetrack:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: facetrack-pro
+    ports:
+      - "8000:8000"
+    volumes:
+      # Persist database
+      - ../data:/app/data
+      # Persist InsightFace models (avoid re-download)
+      - insightface_models:/root/.insightface
+    environment:
+      - DEBUG=False
+      - HOST=0.0.0.0
+      - PORT=8000
+      - DATABASE_URL=sqlite:///./data/facetrack.db
+      - USE_GPU=False
+    restart: unless-stopped
+
+volumes:
+  insightface_models:
+    driver: local
