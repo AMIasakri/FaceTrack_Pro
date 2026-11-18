@@ -7,7 +7,10 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
+from app.api import liveness_ws
+from app.api import signup as signup_api
 from app.config import settings
 
 
@@ -15,17 +18,13 @@ from app.config import settings
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan events."""
-    # Startup
     print(f"🚀 Starting {settings.APP_NAME} v{settings.APP_VERSION}")
     print(f"📍 Debug mode: {settings.DEBUG}")
     print(f"🌐 Server: http://{settings.HOST}:{settings.PORT}")
     print(f"💾 Database: {settings.DATABASE_URL}")
-    print(f"🎯 Face model: {settings.FACE_MODEL}")
-    print(f"🖥️  GPU: {'Enabled' if settings.USE_GPU else 'Disabled'}")
 
     yield
 
-    # Shutdown
     print(f"👋 Shutting down {settings.APP_NAME}")
 
 
@@ -48,6 +47,14 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+# === Include Routers ===
+app.include_router(signup_api.router)
+app.include_router(liveness_ws.router)
+
+# === Static Files (Frontend) ===
+app.mount("/static", StaticFiles(directory="frontend"), name="static")
 
 
 # === Routes ===
