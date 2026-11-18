@@ -43,10 +43,7 @@ async def liveness_websocket(websocket: WebSocket):
     detector.reset()
 
     # Precompute tesselation connections (list of index pairs) once
-    connections = [
-        [int(a), int(b)]
-        for a, b in mp_face_mesh.FACEMESH_TESSELATION
-    ]
+    connections = [[int(a), int(b)] for a, b in mp_face_mesh.FACEMESH_TESSELATION]
 
     try:
         while True:

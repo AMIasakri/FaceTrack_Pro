@@ -4,7 +4,6 @@ Test InsightFace setup and GPU availability.
 
 import sys
 
-import cv2
 import numpy as np
 
 

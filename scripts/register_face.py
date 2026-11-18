@@ -16,7 +16,9 @@ from app.db.database import SessionLocal, init_db
 from app.models.user import User
 
 
-def register_user(name: str, image_path: str, email: str | None = None, employee_id: str | None = None):
+def register_user(
+    name: str, image_path: str, email: str | None = None, employee_id: str | None = None
+):
     """Register a new user with face embedding."""
     print(f"📷 Loading image: {image_path}")
     image = cv2.imread(image_path)

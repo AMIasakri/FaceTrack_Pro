@@ -9,6 +9,7 @@ from sqlalchemy import DateTime, ForeignKey, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.database import Base
+from app.models.user import User  # noqa: F401
 
 
 class Attendance(Base):
@@ -20,12 +21,8 @@ class Attendance(Base):
     user_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("users.id"), nullable=False, index=True
     )
-    timestamp: Mapped[datetime] = mapped_column(
-        DateTime, server_default=func.now(), index=True
-    )
-    check_type: Mapped[str] = mapped_column(
-        String(20), default="check_in"
-    )  # check_in / check_out
+    timestamp: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), index=True)
+    check_type: Mapped[str] = mapped_column(String(20), default="check_in")
     similarity: Mapped[float] = mapped_column(default=0.0)
     notes: Mapped[str | None] = mapped_column(String(255), nullable=True)
 

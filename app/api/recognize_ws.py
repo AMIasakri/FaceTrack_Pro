@@ -46,6 +46,7 @@ async def recognize_websocket(websocket: WebSocket):
 
     # Precompute connections
     import mediapipe as mp
+
     mp_face_mesh = mp.solutions.face_mesh
     connections = [[int(a), int(b)] for a, b in mp_face_mesh.FACEMESH_TESSELATION]
 

@@ -16,19 +16,15 @@ router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
 
 
 @router.get("/stats")
-def get_stats(db: Session = Depends(get_db)):
+def get_stats(db: Session = Depends(get_db)):  # noqa: B008
     """Get dashboard statistics."""
     total_users = db.query(User).filter(User.is_active == True).count()  # noqa: E712
 
     today_start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
-    today_attendance = (
-        db.query(Attendance).filter(Attendance.timestamp >= today_start).count()
-    )
+    today_attendance = db.query(Attendance).filter(Attendance.timestamp >= today_start).count()
 
     week_start = datetime.now() - timedelta(days=7)
-    week_attendance = (
-        db.query(Attendance).filter(Attendance.timestamp >= week_start).count()
-    )
+    week_attendance = db.query(Attendance).filter(Attendance.timestamp >= week_start).count()
 
     return {
         "total_users": total_users,
@@ -38,7 +34,7 @@ def get_stats(db: Session = Depends(get_db)):
 
 
 @router.get("/users")
-def list_users(db: Session = Depends(get_db)):
+def list_users(db: Session = Depends(get_db)):  # noqa: B008
     """List all users."""
     users = db.query(User).order_by(User.id.desc()).all()
     return {

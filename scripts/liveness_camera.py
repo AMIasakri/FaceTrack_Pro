@@ -36,7 +36,9 @@ def draw_checklist(frame, result, frame_count):
 
     # Semi-transparent background
     overlay = frame.copy()
-    cv2.rectangle(overlay, (panel_x, panel_y), (panel_x + panel_w, panel_y + panel_h), (0, 0, 0), -1)
+    cv2.rectangle(
+        overlay, (panel_x, panel_y), (panel_x + panel_w, panel_y + panel_h), (0, 0, 0), -1
+    )
     cv2.addWeighted(overlay, 0.6, frame, 0.4, 0, frame)
 
     # Title
@@ -49,7 +51,13 @@ def draw_checklist(frame, result, frame_count):
         (255, 255, 255),
         2,
     )
-    cv2.line(frame, (panel_x + 10, panel_y + 35), (panel_x + panel_w - 10, panel_y + 35), (255, 255, 255), 1)
+    cv2.line(
+        frame,
+        (panel_x + 10, panel_y + 35),
+        (panel_x + panel_w - 10, panel_y + 35),
+        (255, 255, 255),
+        1,
+    )
 
     # === Checklist items ===
     items = [
@@ -60,19 +68,15 @@ def draw_checklist(frame, result, frame_count):
 
     for i, (text, passed) in enumerate(items):
         y = panel_y + 65 + (i * 35)
-
-        # Checkbox
         box_x = panel_x + 15
         box_size = 20
 
         if passed:
-            # Green checkmark
             cv2.rectangle(frame, (box_x, y - 15), (box_x + box_size, y + 5), (0, 255, 0), 2)
             cv2.line(frame, (box_x + 3, y - 5), (box_x + 8, y), (0, 255, 0), 2)
             cv2.line(frame, (box_x + 8, y), (box_x + 17, y - 12), (0, 255, 0), 2)
             text_color = (0, 255, 0)
         else:
-            # Empty checkbox
             cv2.rectangle(frame, (box_x, y - 15), (box_x + box_size, y + 5), (200, 200, 200), 2)
             text_color = (200, 200, 200)
 
@@ -154,16 +158,15 @@ def main():
             result = detector.process_frame(frame)
 
             # === Log every 10 frames ===
-            if frame_count % 10 == 0:
-                if result.get("face_detected"):
-                    print(
-                        f"[Frame {frame_count}] "
-                        f"EAR={result.get('ear_avg', 0):.3f} | "
-                        f"Blink={'YES' if result.get('blink_detected') else 'no'} | "
-                        f"Head={'YES' if result.get('head_movement_detected') else 'no'} | "
-                        f"Texture={'YES' if result.get('texture_detected') else 'no'} | "
-                        f"LIVE={'✅' if result.get('is_live') else '❌'}"
-                    )
+            if frame_count % 10 == 0 and result.get("face_detected"):
+                print(
+                    f"[Frame {frame_count}] "
+                    f"EAR={result.get('ear_avg', 0):.3f} | "
+                    f"Blink={'YES' if result.get('blink_detected') else 'no'} | "
+                    f"Head={'YES' if result.get('head_movement_detected') else 'no'} | "
+                    f"Texture={'YES' if result.get('texture_detected') else 'no'} | "
+                    f"LIVE={'✅' if result.get('is_live') else '❌'}"
+                )
 
             # === Draw face mesh (full tesselation) ===
             rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
@@ -171,7 +174,6 @@ def main():
 
             if mesh_results.multi_face_landmarks:
                 for face_landmarks in mesh_results.multi_face_landmarks:
-                    # Full mesh (tesselation)
                     mp_drawing.draw_landmarks(
                         image=frame,
                         landmark_list=face_landmarks,
@@ -179,7 +181,6 @@ def main():
                         landmark_drawing_spec=None,
                         connection_drawing_spec=mp_styles.get_default_face_mesh_tesselation_style(),
                     )
-                    # Contours (outline, eyes, lips)
                     mp_drawing.draw_landmarks(
                         image=frame,
                         landmark_list=face_landmarks,
@@ -242,7 +243,6 @@ def main():
                 if verified_start_time is None:
                     verified_start_time = time.time()
 
-                # Big verification message
                 cv2.putText(
                     frame,
                     "✅ VERIFIED!",
@@ -262,7 +262,6 @@ def main():
                     2,
                 )
 
-                # Countdown
                 elapsed = time.time() - verified_start_time
                 remaining = max(0, 3 - int(elapsed))
                 cv2.putText(
@@ -275,7 +274,6 @@ def main():
                     1,
                 )
 
-                # Auto-close after 3 seconds
                 if elapsed >= 3:
                     print("\n🎉 VERIFIED! All checks passed.")
                     print("Closing camera...")

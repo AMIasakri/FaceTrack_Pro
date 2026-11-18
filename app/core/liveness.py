@@ -195,10 +195,14 @@ class LivenessDetector:
         self.blink_history.append(result["eyes_closed"])
 
         # Persistent blink detection (once detected, stays true)
-        if not self.blink_detected and len(self.blink_history) >= 3:
-            if self.blink_history[-3] and not self.blink_history[-1]:
-                self.blink_detected = True
-                logger.info("Blink detected!")
+        if (
+            not self.blink_detected
+            and len(self.blink_history) >= 3
+            and self.blink_history[-3]
+            and not self.blink_history[-1]
+        ):
+            self.blink_detected = True
+            logger.info("Blink detected!")
 
         # Track head movement
         self.head_positions.append(result["head_position"])
@@ -218,11 +222,7 @@ class LivenessDetector:
             self.texture_detected = True
 
         # === Check if all passed ===
-        all_passed = (
-            self.blink_detected
-            and self.head_movement_detected
-            and self.texture_detected
-        )
+        all_passed = self.blink_detected and self.head_movement_detected and self.texture_detected
 
         # === Determine overall status ===
         is_live = all_passed

@@ -3,12 +3,8 @@ FaceTrack Pro - Signup API
 Handles user registration with face embedding.
 """
 
-import base64
-from io import BytesIO
-
 import numpy as np
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from PIL import Image
 from sqlalchemy.orm import Session
 
 from app.core.face_recognition import get_recognizer
@@ -23,20 +19,11 @@ async def signup(
     name: str = Form(...),
     email: str | None = Form(None),
     employee_id: str | None = Form(None),
-    image: UploadFile = File(...),
-    db: Session = Depends(get_db),
+    image: UploadFile = File(...),  # noqa: B008
+    db: Session = Depends(get_db),  # noqa: B008
 ):
     """
     Register a new user with face embedding.
-
-    Args:
-        name: User's full name
-        email: Optional email
-        employee_id: Optional employee ID
-        image: Face image (multipart/form-data)
-
-    Returns:
-        User info + success message
     """
     # Read image
     contents = await image.read()

@@ -25,7 +25,7 @@ class CheckInRequest(BaseModel):
 @router.post("/attendance/check")
 def record_attendance(
     request: CheckInRequest,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db),  # noqa: B008
 ):
     """Record a check-in or check-out."""
     user = db.query(User).filter(User.id == request.user_id).first()
@@ -76,15 +76,10 @@ def record_attendance(
 @router.get("/attendance")
 def list_attendance(
     limit: int = 100,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db),  # noqa: B008
 ):
     """List recent attendance records."""
-    records = (
-        db.query(Attendance)
-        .order_by(Attendance.timestamp.desc())
-        .limit(limit)
-        .all()
-    )
+    records = db.query(Attendance).order_by(Attendance.timestamp.desc()).limit(limit).all()
 
     result = []
     for r in records:

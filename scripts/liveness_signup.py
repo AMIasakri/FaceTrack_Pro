@@ -39,12 +39,27 @@ def draw_checklist(frame, result):
     panel_h = 160
 
     overlay = frame.copy()
-    cv2.rectangle(overlay, (panel_x, panel_y), (panel_x + panel_w, panel_y + panel_h), (0, 0, 0), -1)
+    cv2.rectangle(
+        overlay, (panel_x, panel_y), (panel_x + panel_w, panel_y + panel_h), (0, 0, 0), -1
+    )
     cv2.addWeighted(overlay, 0.6, frame, 0.4, 0, frame)
 
-    cv2.putText(frame, "LIVENESS", (panel_x + 10, panel_y + 25),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
-    cv2.line(frame, (panel_x + 10, panel_y + 35), (panel_x + panel_w - 10, panel_y + 35), (255, 255, 255), 1)
+    cv2.putText(
+        frame,
+        "LIVENESS",
+        (panel_x + 10, panel_y + 25),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.6,
+        (255, 255, 255),
+        2,
+    )
+    cv2.line(
+        frame,
+        (panel_x + 10, panel_y + 35),
+        (panel_x + panel_w - 10, panel_y + 35),
+        (255, 255, 255),
+        1,
+    )
 
     items = [
         ("Blink", result.get("blink_detected", False)),
@@ -56,8 +71,9 @@ def draw_checklist(frame, result):
         y = panel_y + 65 + (i * 30)
         color = (0, 255, 0) if passed else (150, 150, 150)
         mark = "✓" if passed else "○"
-        cv2.putText(frame, f"{mark} {label}", (panel_x + 15, y),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1)
+        cv2.putText(
+            frame, f"{mark} {label}", (panel_x + 15, y), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1
+        )
 
 
 def main():
@@ -145,8 +161,15 @@ def main():
             h, w = frame.shape[:2]
             status_color = (0, 255, 0) if result.get("is_live") else (0, 0, 255)
             status_text = "LIVE ✓" if result.get("is_live") else "CHECKING..."
-            cv2.putText(frame, f"Status: {status_text}", (10, 30),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.7, status_color, 2)
+            cv2.putText(
+                frame,
+                f"Status: {status_text}",
+                (10, 30),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.7,
+                status_color,
+                2,
+            )
 
             # === Liveness passed → capture and prompt ===
             if result.get("is_live"):
@@ -158,10 +181,24 @@ def main():
                 elapsed = time.time() - passed_time
                 remaining = max(0, 3 - int(elapsed))
 
-                cv2.putText(frame, "✅ LIVENESS PASSED!", (w // 2 - 200, h // 2 - 60),
-                            cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 255, 0), 3)
-                cv2.putText(frame, f"Capturing in {remaining}s...", (w // 2 - 130, h // 2 + 20),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 0), 2)
+                cv2.putText(
+                    frame,
+                    "✅ LIVENESS PASSED!",
+                    (w // 2 - 200, h // 2 - 60),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    1.2,
+                    (0, 255, 0),
+                    3,
+                )
+                cv2.putText(
+                    frame,
+                    f"Capturing in {remaining}s...",
+                    (w // 2 - 130, h // 2 + 20),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.8,
+                    (0, 255, 0),
+                    2,
+                )
 
                 if elapsed >= 3:
                     liveness_passed = True
@@ -235,7 +272,7 @@ def main():
         db.add(user)
         db.commit()
         db.refresh(user)
-        print(f"\n✅ SIGNUP COMPLETE!")
+        print("\n✅ SIGNUP COMPLETE!")
         print(f"   User: {user.name}")
         print(f"   ID: {user.id}")
         if user.email:

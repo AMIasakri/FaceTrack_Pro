@@ -24,7 +24,9 @@ class User(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     name: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
     email: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True, index=True)
-    employee_id: Mapped[str | None] = mapped_column(String(50), unique=True, nullable=True, index=True)
+    employee_id: Mapped[str | None] = mapped_column(
+        String(50), unique=True, nullable=True, index=True
+    )
 
     # Face embedding (512-dim float32 = 2048 bytes)
     embedding: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
@@ -32,7 +34,9 @@ class User(Base):
     # Metadata
     is_active: Mapped[bool] = mapped_column(default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, server_default=func.now(), onupdate=func.now()
+    )
 
     def set_embedding(self, embedding: np.ndarray) -> None:
         """Store numpy embedding as binary."""

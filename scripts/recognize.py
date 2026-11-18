@@ -100,7 +100,9 @@ def recognize_face(image_path: str, threshold: float | None = None):
 def main():
     parser = argparse.ArgumentParser(description="Recognize a face against database")
     parser.add_argument("--image", required=True, help="Path to face image")
-    parser.add_argument("--threshold", type=float, help="Custom similarity threshold (default: from config)")
+    parser.add_argument(
+        "--threshold", type=float, help="Custom similarity threshold (default: from config)"
+    )
 
     args = parser.parse_args()
 
