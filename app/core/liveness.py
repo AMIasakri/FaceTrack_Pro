@@ -5,7 +5,7 @@ Detects if a face is real (live person) or fake (photo/video).
 Methods:
 1. Eye Blink Detection (EAR - Eye Aspect Ratio)
 2. Head Movement Detection
-3. Texture Analysis (LBP)
+3. Texture Analysis (Laplacian variance)
 
 Optimized for CPU (lightweight, no GPU required).
 """
@@ -58,41 +58,45 @@ class LivenessDetector:
             min_tracking_confidence=0.5,
         )
 
-        # Eye landmark indices (MediaPipe Face Mesh)
-        # Left eye: 33 (outer), 160 (top), 158 (bottom), 133 (inner)
-        # Right eye: 362 (inner), 385 (top), 387 (bottom), 263 (outer)
-        self.LEFT_EYE = [33, 160, 158, 133]
-        self.RIGHT_EYE = [362, 385, 387, 263]
+        # Eye landmark indices (6 points per eye)
+        self.LEFT_EYE = [33, 160, 158, 133, 153, 144]
+        self.RIGHT_EYE = [362, 385, 387, 263, 373, 380]
 
-        # State tracking
-        self.blink_history = deque(maxlen=30)  # Last 30 frames
+        # State tracking (persistent checklist - in RAM only, not saved to disk)
+        self.blink_history = deque(maxlen=30)
         self.head_positions = deque(maxlen=30)
+
+        # Persistent checkmarks (once True, stays True until reset)
         self.blink_detected = False
+        self.head_movement_detected = False
+        self.texture_detected = False
+
         self.last_blink_time = 0.0
 
         logger.info("LivenessDetector initialized")
 
     def _calculate_ear(self, eye_points: np.ndarray) -> float:
         """
-        Calculate Eye Aspect Ratio (EAR).
+        Calculate Eye Aspect Ratio (EAR) using 6 points.
 
         EAR = (|p2-p6| + |p3-p5|) / (2 * |p1-p4|)
 
         Args:
-            eye_points: 4 points of the eye (outer, top, bottom, inner).
+            eye_points: 6 points of the eye.
 
         Returns:
             EAR value (lower = more closed).
         """
         # Vertical distances
-        v1 = np.linalg.norm(eye_points[1] - eye_points[2])
+        v1 = np.linalg.norm(eye_points[1] - eye_points[5])
+        v2 = np.linalg.norm(eye_points[2] - eye_points[4])
         # Horizontal distance
         h = np.linalg.norm(eye_points[0] - eye_points[3])
 
         if h == 0:
             return 0.0
 
-        ear = v1 / h
+        ear = (v1 + v2) / (2.0 * h)
         return float(ear)
 
     def _get_eye_points(self, landmarks, indices, image_shape) -> np.ndarray:
@@ -107,7 +111,6 @@ class LivenessDetector:
     def _calculate_head_position(self, landmarks, image_shape) -> tuple[float, float]:
         """Calculate head center position (nose tip)."""
         h, w = image_shape[:2]
-        # Nose tip is landmark 1
         nose = landmarks.landmark[1]
         return (nose.x * w, nose.y * h)
 
@@ -116,13 +119,6 @@ class LivenessDetector:
         Analyze texture using Laplacian variance.
 
         Real faces have more texture variance than flat photos/screens.
-
-        Args:
-            image: Full image.
-            face_bbox: (x1, y1, x2, y2) of face.
-
-        Returns:
-            Laplacian variance (higher = more texture = more likely real).
         """
         x1, y1, x2, y2 = face_bbox
         face_roi = image[y1:y2, x1:x2]
@@ -137,15 +133,7 @@ class LivenessDetector:
         return float(variance)
 
     def check_liveness_single_frame(self, image: np.ndarray) -> dict:
-        """
-        Check liveness on a single frame (for testing).
-
-        Args:
-            image: BGR image.
-
-        Returns:
-            Dict with EAR, head position, texture score.
-        """
+        """Check liveness on a single frame (for testing)."""
         rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
         results = self.face_mesh.process(rgb)
 
@@ -173,7 +161,7 @@ class LivenessDetector:
         # Head position
         head_pos = self._calculate_head_position(landmarks, image.shape)
 
-        # Texture (using full image as fallback)
+        # Texture
         h, w = image.shape[:2]
         face_bbox = (int(w * 0.2), int(h * 0.2), int(w * 0.8), int(h * 0.8))
         texture_score = self._analyze_texture(image, face_bbox)
@@ -189,32 +177,28 @@ class LivenessDetector:
         }
 
     def process_frame(self, image: np.ndarray) -> dict:
-        """
-        Process a single frame and update liveness state.
-
-        Args:
-            image: BGR image.
-
-        Returns:
-            Dict with liveness status.
-        """
+        """Process a single frame and update liveness state."""
         result = self.check_liveness_single_frame(image)
 
         if not result["face_detected"]:
             return {
                 "face_detected": False,
                 "is_live": False,
+                "all_passed": False,
                 "reason": "No face detected",
                 "blink_detected": self.blink_detected,
+                "head_movement_detected": self.head_movement_detected,
+                "texture_detected": self.texture_detected,
             }
 
         # Track blink
         self.blink_history.append(result["eyes_closed"])
 
-        # Detect blink (eye was closed, now open)
-        if len(self.blink_history) >= 3:
+        # Persistent blink detection (once detected, stays true)
+        if not self.blink_detected and len(self.blink_history) >= 3:
             if self.blink_history[-3] and not self.blink_history[-1]:
                 self.blink_detected = True
+                logger.info("Blink detected!")
 
         # Track head movement
         self.head_positions.append(result["head_position"])
@@ -225,27 +209,33 @@ class LivenessDetector:
             curr = np.array(self.head_positions[-1])
             head_movement = float(np.linalg.norm(curr - prev))
 
-        # Determine liveness
-        is_live = False
-        reason = ""
+        # Persistent head movement detection
+        if head_movement > self.movement_threshold:
+            self.head_movement_detected = True
 
-        if self.blink_detected:
-            is_live = True
-            reason = "Blink detected"
-        elif head_movement > self.movement_threshold:
-            is_live = True
-            reason = f"Head movement detected ({head_movement:.1f}px)"
-        elif result["texture_score"] > 100:
-            is_live = True
-            reason = f"Good texture ({result['texture_score']:.1f})"
-        else:
-            reason = "Waiting for blink or movement"
+        # Persistent texture detection
+        if result["texture_score"] > 100:
+            self.texture_detected = True
+
+        # === Check if all passed ===
+        all_passed = (
+            self.blink_detected
+            and self.head_movement_detected
+            and self.texture_detected
+        )
+
+        # === Determine overall status ===
+        is_live = all_passed
+        reason = "All checks passed!" if all_passed else "Waiting for checklist..."
 
         return {
             "face_detected": True,
             "is_live": is_live,
+            "all_passed": all_passed,
             "reason": reason,
             "blink_detected": self.blink_detected,
+            "head_movement_detected": self.head_movement_detected,
+            "texture_detected": self.texture_detected,
             "ear_avg": result["ear_avg"],
             "head_movement": head_movement,
             "texture_score": result["texture_score"],
@@ -256,6 +246,8 @@ class LivenessDetector:
         self.blink_history.clear()
         self.head_positions.clear()
         self.blink_detected = False
+        self.head_movement_detected = False
+        self.texture_detected = False
         self.last_blink_time = 0.0
 
     def close(self):
