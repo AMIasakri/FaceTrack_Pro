@@ -1,7 +1,9 @@
-// FaceTrack Pro - Signup with Real Liveness (WebSocket)
+// FaceTrack Pro - Signup with Real Liveness (WebSocket + Mesh)
 
 const video = document.getElementById('video');
 const canvas = document.getElementById('canvas');
+const meshCanvas = document.getElementById('mesh-canvas');
+const meshCtx = meshCanvas.getContext('2d');
 const submitBtn = document.getElementById('submit-btn');
 const statusDiv = document.getElementById('status');
 
@@ -9,6 +11,7 @@ let livenessPassed = false;
 let ws = null;
 let frameInterval = null;
 
+// === Start webcam ===
 async function startCamera() {
     try {
         const stream = await navigator.mediaDevices.getUserMedia({
@@ -22,6 +25,7 @@ async function startCamera() {
     }
 }
 
+// === Connect WebSocket ===
 function connectWebSocket() {
     ws = new WebSocket('ws://127.0.0.1:8000/ws/liveness');
 
@@ -33,6 +37,7 @@ function connectWebSocket() {
     ws.onmessage = (event) => {
         const result = JSON.parse(event.data);
         updateChecklist(result);
+        drawMesh(result.landmarks, result.connections);
     };
 
     ws.onerror = () => {
@@ -44,6 +49,7 @@ function connectWebSocket() {
     };
 }
 
+// === Send frames every 200ms (5 FPS) ===
 function startSendingFrames() {
     frameInterval = setInterval(() => {
         if (ws && ws.readyState === WebSocket.OPEN && video.videoWidth > 0) {
@@ -57,10 +63,55 @@ function sendFrame() {
     canvas.height = video.videoHeight;
     const ctx = canvas.getContext('2d');
     ctx.drawImage(video, 0, 0);
+
     const frameData = canvas.toDataURL('image/jpeg', 0.7);
     ws.send(JSON.stringify({ frame: frameData }));
 }
 
+// === Draw face mesh ===
+function drawMesh(landmarks, connections) {
+    if (!landmarks || landmarks.length === 0) {
+        meshCtx.clearRect(0, 0, meshCanvas.width, meshCanvas.height);
+        return;
+    }
+
+    // Set canvas size to match video
+    if (meshCanvas.width !== video.videoWidth || meshCanvas.height !== video.videoHeight) {
+        meshCanvas.width = video.videoWidth;
+        meshCanvas.height = video.videoHeight;
+    }
+
+    meshCtx.clearRect(0, 0, meshCanvas.width, meshCanvas.height);
+
+    const w = meshCanvas.width;
+    const h = meshCanvas.height;
+
+    // Draw connections (tesselation lines)
+    if (connections && connections.length > 0) {
+        meshCtx.strokeStyle = 'rgba(0, 255, 0, 0.35)';
+        meshCtx.lineWidth = 1;
+        meshCtx.beginPath();
+        for (const [i, j] of connections) {
+            if (i < landmarks.length && j < landmarks.length) {
+                const [x1, y1] = landmarks[i];
+                const [x2, y2] = landmarks[j];
+                meshCtx.moveTo(x1 * w, y1 * h);
+                meshCtx.lineTo(x2 * w, y2 * h);
+            }
+        }
+        meshCtx.stroke();
+    }
+
+    // Draw landmarks (dots)
+    meshCtx.fillStyle = 'rgba(255, 255, 0, 0.8)';
+    for (const [x, y] of landmarks) {
+        meshCtx.beginPath();
+        meshCtx.arc(x * w, y * h, 1.2, 0, 2 * Math.PI);
+        meshCtx.fill();
+    }
+}
+
+// === Update checklist ===
 function updateChecklist(result) {
     if (!result.face_detected) {
         showStatus('⏳ No face detected. Please look at the camera.', 'info');
@@ -95,6 +146,7 @@ function updateChecklist(result) {
     }
 }
 
+// === Capture image for signup ===
 function captureImage() {
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
@@ -106,6 +158,7 @@ function captureImage() {
     });
 }
 
+// === Submit signup ===
 submitBtn.addEventListener('click', async () => {
     const name = document.getElementById('name').value.trim();
     const email = document.getElementById('email').value.trim();
@@ -162,4 +215,5 @@ function showStatus(message, type) {
     statusDiv.style.display = 'block';
 }
 
+// === Init ===
 startCamera();
