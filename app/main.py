@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.api import attendance
 from app.api import liveness_ws
 from app.api import recognize_ws
 from app.api import signup as signup_api
@@ -54,6 +55,7 @@ app.add_middleware(
 app.include_router(signup_api.router)
 app.include_router(liveness_ws.router)
 app.include_router(recognize_ws.router)
+app.include_router(attendance.router)
 
 # === Static Files (Frontend) ===
 app.mount("/static", StaticFiles(directory="frontend"), name="static")

@@ -17,7 +17,7 @@ connect_args = {"check_same_thread": False} if settings.DATABASE_URL.startswith(
 engine = create_engine(
     settings.DATABASE_URL,
     connect_args=connect_args,
-    echo=False,  # لاگ‌های SQL رو خاموش می‌کنه
+    echo=False,
 )
 
 # === Session ===
@@ -55,7 +55,7 @@ def init_db() -> None:
     Call this on application startup.
     """
     # Import models so they're registered with Base.metadata
-    from app.models import user  # noqa: F401
+    from app.models import attendance, user  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
     print(f"✅ Database initialized: {settings.DATABASE_URL}")

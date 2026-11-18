@@ -1,4 +1,4 @@
-// FaceTrack Pro - Login with Liveness + Recognition
+// FaceTrack Pro - Login with Liveness + Recognition + Attendance
 
 const video = document.getElementById('video');
 const canvas = document.getElementById('canvas');
@@ -119,7 +119,7 @@ function updateChecklist(result) {
     });
 }
 
-function handleRecognition(result) {
+async function handleRecognition(result) {
     if (!result.recognition_done || recognitionHandled) return;
     recognitionHandled = true;
 
@@ -138,6 +138,42 @@ function handleRecognition(result) {
 
         // Close WebSocket after recognition
         if (ws) ws.close();
+
+        // Record attendance
+        try {
+            const resp = await fetch('http://127.0.0.1:8000/api/v1/attendance/check', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    user_id: u.id,
+                    similarity: result.similarity,
+                    check_type: 'check_in',
+                }),
+            });
+            const data = await resp.json();
+            if (data.success) {
+                const att = data.attendance;
+                resultDiv.innerHTML += `
+                    <div class="user-info" style="margin-top:10px;">
+                        🕐 Check-in recorded at ${new Date(att.timestamp).toLocaleString()}
+                    </div>
+                `;
+                showStatus('✅ Attendance recorded!', 'success');
+            } else {
+                resultDiv.innerHTML += `
+                    <div class="user-info" style="margin-top:10px;">
+                        ⚠️ ${data.message}
+                    </div>
+                `;
+            }
+        } catch (err) {
+            console.error('Attendance error:', err);
+            resultDiv.innerHTML += `
+                <div class="user-info" style="margin-top:10px;color:#dc3545;">
+                    ❌ Attendance failed: ${err.message}
+                </div>
+            `;
+        }
     } else {
         resultDiv.className = 'result error';
         resultDiv.innerHTML = `
