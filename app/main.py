@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api import liveness_ws
+from app.api import recognize_ws
 from app.api import signup as signup_api
 from app.config import settings
 
@@ -52,6 +53,7 @@ app.add_middleware(
 # === Include Routers ===
 app.include_router(signup_api.router)
 app.include_router(liveness_ws.router)
+app.include_router(recognize_ws.router)
 
 # === Static Files (Frontend) ===
 app.mount("/static", StaticFiles(directory="frontend"), name="static")
