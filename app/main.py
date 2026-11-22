@@ -9,7 +9,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import admin, attendance, liveness_ws, recognize_ws
+from app.api import admin
+from app.api import attendance
+from app.api import liveness_ws
+from app.api import recognize_ws
 from app.api import signup as signup_api
 from app.config import settings
 
