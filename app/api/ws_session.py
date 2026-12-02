@@ -27,16 +27,18 @@ from fastapi import WebSocket, WebSocketDisconnect
 
 from app.config import settings
 from app.core.face_recognition import get_recognizer
-from app.core.liveness import LivenessDetector, create_liveness_detector
+from app.core.liveness import FRONTAL_MAX, LivenessDetector, create_liveness_detector
 
 logger = logging.getLogger(__name__)
 
 IDLE_TIMEOUT_SECONDS = 60
+PROFILE_PHOTO_STABLE_FRAMES = 8
+PROFILE_PHOTO_MOTION_THRESHOLD = 2.5
 # status values after which the server closes the connection
 TERMINAL = {"success", "duplicate", "passed", "already_registered", "pending", "error"}
 
-# on_passed(embedding) -> result dict (must contain "status" and "message")
-OnPassed = Callable[[np.ndarray], Awaitable[dict]]
+# on_passed(embedding, frame) -> result dict (must contain "status" and "message")
+OnPassed = Callable[[np.ndarray, np.ndarray], Awaitable[dict]]
 
 
 def origin_allowed(websocket: WebSocket) -> bool:
@@ -65,7 +67,42 @@ def _analyze(detector: LivenessDetector, data: str) -> tuple[dict | None, np.nda
     return detector.process_frame(frame), frame
 
 
-async def run_session(websocket: WebSocket, on_passed: OnPassed) -> None:
+def _capture_signature(state: dict, frame: np.ndarray) -> np.ndarray | None:
+    """Measure a front-facing, sharp frame for profile-photo stability."""
+    if (
+        not state["face_detected"]
+        or abs(state["yaw"]) >= FRONTAL_MAX
+        or state["texture_score"] < settings.LIVENESS_TEXTURE_MIN
+    ):
+        return None
+
+    landmarks = state["landmarks"]
+    if len(landmarks) > 454:
+        nose = landmarks[1]
+        edge_a, edge_b = landmarks[234], landmarks[454]
+        return np.array([nose[0], nose[1], abs(edge_b[0] - edge_a[0])], dtype=np.float32)
+
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    gray = cv2.resize(gray, (64, 48), interpolation=cv2.INTER_AREA)
+    return cv2.GaussianBlur(gray, (5, 5), 0).astype(np.float32)
+
+
+def _capture_is_stable(previous: np.ndarray, current: np.ndarray) -> bool:
+    if previous.shape != current.shape:
+        return False
+    if current.ndim == 1:
+        return bool(
+            np.max(np.abs(previous[:2] - current[:2])) < 0.008
+            and abs(float(previous[2] - current[2])) < 0.02
+        )
+    return float(np.mean(np.abs(previous - current))) < PROFILE_PHOTO_MOTION_THRESHOLD
+
+
+async def run_session(
+    websocket: WebSocket,
+    on_passed: OnPassed,
+    capture_profile_photo: bool = False,
+) -> None:
     """Drive a liveness session on an (un-accepted) WebSocket."""
     if not origin_allowed(websocket):
         await websocket.close(code=1008)
@@ -80,6 +117,8 @@ async def run_session(websocket: WebSocket, on_passed: OnPassed) -> None:
         threshold = recognizer.threshold
         anchor: np.ndarray | None = None  # identity seen at the start of the attempt
         attempts = 0
+        previous_capture_signature: np.ndarray | None = None
+        stable_capture_frames = 0
 
         while True:
             try:
@@ -107,7 +146,33 @@ async def run_session(websocket: WebSocket, on_passed: OnPassed) -> None:
             if state["face_detected"] and anchor is None and not state["all_passed"]:
                 anchor, _ = await asyncio.to_thread(recognizer.get_single_face_embedding, frame)
 
-            await websocket.send_json({"type": "state", **state})
+            if state["all_passed"] and capture_profile_photo:
+                await websocket.send_json(
+                    {
+                        "type": "state",
+                        **state,
+                        "instruction": (
+                            "Please face the camera and hold still while we take your profile photo."
+                        ),
+                    }
+                )
+                signature = _capture_signature(state, frame)
+                if signature is None:
+                    previous_capture_signature = None
+                    stable_capture_frames = 0
+                    continue
+                if previous_capture_signature is not None and _capture_is_stable(
+                    previous_capture_signature, signature
+                ):
+                    stable_capture_frames += 1
+                else:
+                    stable_capture_frames = 0
+                previous_capture_signature = signature
+                if stable_capture_frames < PROFILE_PHOTO_STABLE_FRAMES:
+                    continue
+            else:
+                await websocket.send_json({"type": "state", **state})
+
             if not state["all_passed"]:
                 continue
 
@@ -120,6 +185,8 @@ async def run_session(websocket: WebSocket, on_passed: OnPassed) -> None:
                 return
             detector.reset()
             anchor = None
+            previous_capture_signature = None
+            stable_capture_frames = 0
 
     except WebSocketDisconnect:
         logger.debug("WebSocket disconnected")
@@ -142,5 +209,5 @@ async def _verdict(recognizer, frame, anchor, threshold, on_passed) -> dict:
         return {"status": "retry", "message": message}
     if anchor is not None and recognizer.compare_faces(anchor, embedding) < threshold:
         return {"status": "retry", "message": "The person changed during verification"}
-    result: dict = await on_passed(embedding)
+    result: dict = await on_passed(embedding, frame)
     return result

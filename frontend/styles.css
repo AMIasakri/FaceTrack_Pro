@@ -128,3 +128,10 @@ td.actions { white-space: nowrap; display: flex; gap: 6px; }
 .login-box { max-width: 380px; margin: 60px auto; }
 .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .mt { margin-top: 14px; }
+
+/* Photos */
+.avatar { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; background: var(--bg); border: 2px solid var(--border); display: inline-grid; place-items: center; color: var(--muted); vertical-align: middle; }
+img.avatar { cursor: zoom-in; }
+.modal { position: fixed; inset: 0; background: rgba(8, 12, 24, .65); display: grid; place-items: center; padding: 16px; z-index: 50; }
+.modal-card { max-width: 440px; width: 100%; text-align: center; }
+.modal-photo { width: 100%; max-height: 60vh; object-fit: contain; border-radius: 10px; background: #000; }

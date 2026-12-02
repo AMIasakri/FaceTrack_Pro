@@ -7,7 +7,7 @@
 [![InsightFace](https://img.shields.io/badge/InsightFace-0.7.3-orange)](https://github.com/deepinsight/insightface)
 [![MediaPipe](https://img.shields.io/badge/MediaPipe-0.10.14-4285F4?logo=google&logoColor=white)](https://mediapipe.dev/)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-78%20passed-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/Tests-90%20passed-brightgreen)](tests/)
 
 ---
 
@@ -16,11 +16,12 @@
 FaceTrack Pro records attendance by recognising faces in the browser. Everything that matters for
 security happens **on the server**: liveness, recognition and the attendance record itself.
 
-- 🎯 **Face recognition** — InsightFace (ArcFace, 512-dim embeddings; only embeddings are stored, never photos)
+- 🎯 **Face recognition** — InsightFace (ArcFace, 512-dim embeddings used for matching)
 - 🛡️ **Liveness challenge** — blink + a *random* head-turn direction + face sharpness, per connection
 - 🔐 **Admin panel** — JWT login, dashboard, attendance history, user approval, CSV export
+- 🖼️ **Registration photo** — admins can see the photo a user registered with (optional, deletable)
 - 🧑‍💼 **Safe registration** — liveness → one-time server token → *pending* account → admin approves
-- 🐳 **Docker ready**, ✅ **78 automated tests**
+- 🐳 **Docker ready**, ✅ **90 automated tests**
 
 > ⚠️ The liveness check raises the bar against printed photos and simple replays, but it is
 > software-only (no depth/IR sensor). Do not rely on it alone for high-security use.
@@ -60,9 +61,11 @@ The browser only allows camera access on `http://localhost` / `127.0.0.1` or ove
 
 ## 🔄 How it works
 
-1. **Register** – the browser streams frames to `/ws/liveness`. After blink + head turn the server
-   stores the verified face in memory and returns a one-time token. The form posts the token plus
-   name/e-mail/ID to `POST /api/v1/signup`. The account is *pending* until an admin approves it.
+1. **Register** – the browser streams frames to `/ws/liveness`. After blink + head turn, the page
+   asks the user to face the camera and hold still while the server captures a sharp profile photo.
+   The server stores the verified face in memory and returns a one-time token. The form posts the
+   token plus name/e-mail/ID to `POST /api/v1/signup`. The account is *pending* until an admin
+   approves it.
 2. **Check in / out** – the browser streams frames to `/ws/recognize`. After the liveness checklist
    the server checks that the same single face was present all along, matches it against active
    users and **records the attendance itself** (5-minute duplicate cooldown).
@@ -79,6 +82,7 @@ See [`.env.example`](.env.example) for every option. The important ones:
 | `JWT_SECRET_KEY` | Token signing key. Empty = random per start |
 | `TIMEZONE` | IANA zone for "today", daily stats, CSV (data is stored in UTC) |
 | `AUTO_APPROVE_SIGNUPS` | `True` skips admin approval |
+| `STORE_FACE_PHOTOS` | `False` = keep only the embedding, no photo is stored |
 | `FACE_SIMILARITY_THRESHOLD` | Match strictness (default 0.5) |
 | `LIVENESS_TEXTURE_MIN`, `LIVENESS_TURN_THRESHOLD` | Tune if your webcam fails the checklist |
 | `DEBUG` | `False` in production: hides `/docs` and **refuses to start** with weak secrets |
@@ -94,6 +98,7 @@ See [`.env.example`](.env.example) for every option. The important ones:
 | PATCH / DELETE | `/api/v1/admin/users/{id}` | Approve / disable / edit / delete |
 | GET | `/api/v1/admin/attendance?date_from=&date_to=&user_id=&check_type=` | Attendance records |
 | GET | `/api/v1/admin/attendance/export.csv` | CSV export |
+| GET / DELETE | `/api/v1/admin/users/{id}/photo` | View / delete the registration photo (admin only) |
 | DELETE | `/api/v1/admin/attendance/{id}` | Delete a record |
 | WS | `/ws/liveness`, `/ws/recognize?check_type=check_in\|check_out` | Camera sessions |
 
@@ -101,7 +106,7 @@ See [`.env.example`](.env.example) for every option. The important ones:
 
 ```bash
 pip install -r requirements-dev.txt
-pytest                      # 78 tests, no camera or model download needed
+pytest                      # 90 tests, no camera or model download needed
 ruff check app tests
 black --check app tests
 mypy app --ignore-missing-imports
@@ -122,7 +127,8 @@ non-localhost address, so put a reverse proxy (Caddy / nginx) with TLS in front.
 
 - Run **one** server process: enrollment tokens and the login limiter are in memory.
 - Behind a reverse proxy, the login rate limiter sees the proxy's IP.
-- Deleting a user permanently deletes their embedding and attendance history.
+- Deleting a user permanently deletes their embedding, photo and attendance history.
+- Registration photos (`data/faces/<id>.jpg`, max 480 px) are only served to admins and never as static files. Set `STORE_FACE_PHOTOS=False` to store no photos; users registered before this feature have none.
 - Biometric data is personal data: get consent and follow your local regulations.
 - SQLite is fine for small teams; migrate to PostgreSQL (and Alembic) before scaling.
 
@@ -135,7 +141,7 @@ app/
   services/   matching, attendance, enrollment
   models/ schemas/ db/ config.py main.py
 frontend/     index, login (check-in), signup, admin  + styles.css, common.js, liveness-client.js
-tests/        78 tests      scripts/  CLI tools      docker/  Dockerfile + compose
+tests/        90 tests      scripts/  CLI tools      docker/  Dockerfile + compose
 ```
 
 ## 📄 License

@@ -24,6 +24,7 @@ MAX_PENDING = 1000
 class _Pending:
     embedding: np.ndarray
     expires_at: float
+    photo: bytes | None = None
 
 
 class EnrollmentStore:
@@ -36,15 +37,15 @@ class EnrollmentStore:
         for token in [t for t, p in self._items.items() if p.expires_at <= now]:
             del self._items[token]
 
-    def create(self, embedding: np.ndarray) -> str | None:
-        """Store an embedding; returns the token, or None if the store is full."""
+    def create(self, embedding: np.ndarray, photo: bytes | None = None) -> str | None:
+        """Store an embedding (+ optional photo); returns the token, or None if full."""
         with self._lock:
             now = time.monotonic()
             self._purge(now)
             if len(self._items) >= MAX_PENDING:
                 return None
             token = secrets.token_urlsafe(32)
-            self._items[token] = _Pending(embedding.astype(np.float32), now + self.ttl)
+            self._items[token] = _Pending(embedding.astype(np.float32), now + self.ttl, photo)
             return token
 
     def get(self, token: str) -> np.ndarray | None:
@@ -52,6 +53,12 @@ class EnrollmentStore:
             self._purge(time.monotonic())
             pending = self._items.get(token)
             return None if pending is None else pending.embedding
+
+    def get_photo(self, token: str) -> bytes | None:
+        with self._lock:
+            self._purge(time.monotonic())
+            pending = self._items.get(token)
+            return None if pending is None else pending.photo
 
     def discard(self, token: str) -> None:
         with self._lock:

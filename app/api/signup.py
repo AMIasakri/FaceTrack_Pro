@@ -17,6 +17,7 @@ from app.models.user import User
 from app.schemas import SignupRequest
 from app.services.enrollment import enrollment_store
 from app.services.matching import find_best_match
+from app.services.photos import delete_photo, save_photo
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["signup"])
@@ -53,6 +54,13 @@ def signup(body: SignupRequest, db: DbSession):
             status_code=409, detail="E-mail or employee ID is already registered"
         ) from None
     db.refresh(user)
+    photo = enrollment_store.get_photo(body.token) if settings.STORE_FACE_PHOTOS else None
+    delete_photo(user.id)  # never inherit a stale file from a reused id
+    if photo:
+        try:
+            save_photo(user.id, photo)
+        except OSError:
+            logger.exception("Could not store registration photo of user %s", user.id)
     enrollment_store.discard(body.token)
     logger.info("New signup: id=%s active=%s", user.id, user.is_active)
 

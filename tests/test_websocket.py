@@ -9,6 +9,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from app.models.attendance import Attendance
 from app.models.user import User
+from app.services.photos import has_photo
 from tests.conftest import make_embedding
 
 
@@ -199,8 +200,18 @@ def test_invalid_frame_returns_error(client, fakes):
 
 def test_liveness_ws_issues_token_and_signup_redeems_it(client, fakes, db):
     fakes(make_embedding(42))
-    result = results(run(client, "/ws/liveness"))[0]
+    messages = run(client, "/ws/liveness")
+    result = results(messages)[0]
+    capture_states = [
+        message
+        for message in messages
+        if message["type"] == "state"
+        and message["instruction"]
+        == "Please face the camera and hold still while we take your profile photo."
+    ]
+    assert len(capture_states) > 8
     assert result["status"] == "passed" and result["token"]
+    assert result["message"].startswith("Profile photo captured.")
     response = client.post(
         "/api/v1/signup",
         json={"name": "New Person", "email": "n@x.com", "token": result["token"]},
@@ -209,6 +220,7 @@ def test_liveness_ws_issues_token_and_signup_redeems_it(client, fakes, db):
     user = db.query(User).one()
     assert user.is_active is False
     assert np.allclose(user.get_embedding(), make_embedding(42), atol=1e-6)
+    assert has_photo(user.id)
 
 
 def test_liveness_ws_rejects_already_registered_face(client, fakes, make_user):

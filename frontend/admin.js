@@ -2,7 +2,7 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const PAGE_SIZE = 15;
-  const state = { att: 1, users: 1 };
+  const state = { att: 1, users: 1, userMap: new Map() };
   let token = sessionStorage.getItem('ft_token');
 
   // ---------------------------------------------------------------- API
@@ -141,14 +141,18 @@
   // -------------------------------------------------------------- users
   async function loadUsers(page = 1) {
     state.users = page;
+    photoUrls.forEach((url) => URL.revokeObjectURL(url));
+    photoUrls.clear();
     const p = new URLSearchParams({ status: $('uStatus').value, page, page_size: PAGE_SIZE });
     if ($('uSearch').value.trim()) p.set('q', $('uSearch').value.trim());
     try {
       const data = await api('/api/v1/admin/users?' + p);
+      state.userMap = new Map(data.users.map((u) => [u.id, u]));
       if (!data.users.length) { $('userTable').innerHTML = '<div class="empty">No users found.</div>'; }
       else {
         const rows = data.users.map((u) => `
-          <tr><td>#${u.id}</td><td>${FT.esc(u.name)}</td><td>${FT.esc(u.email || '-')}</td>
+          <tr><td>${u.has_photo ? `<img class="avatar" data-photo="${u.id}" alt="">` : '<span class="avatar">–</span>'}</td>
+          <td>${FT.esc(u.name)}</td><td>${FT.esc(u.email || '-')}</td>
           <td>${FT.esc(u.employee_id || '-')}</td>
           <td>${u.is_active ? '<span class="badge active">Active</span>' : '<span class="badge pending">Pending / disabled</span>'}</td>
           <td>${FT.esc(FT.time(u.created_at))}</td>
@@ -156,14 +160,86 @@
             <button class="btn small" data-act="toggle" data-id="${u.id}" data-active="${u.is_active}">${u.is_active ? 'Disable' : 'Approve'}</button>
             <button class="btn small danger" data-act="delete" data-id="${u.id}" data-name="${FT.esc(u.name)}">Delete</button>
           </td></tr>`).join('');
-        $('userTable').innerHTML = `<table><thead><tr><th>ID</th><th>Name</th><th>E-mail</th><th>Employee ID</th><th>Status</th><th>Registered</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
+        $('userTable').innerHTML = `<table><thead><tr><th>Photo</th><th>Name</th><th>E-mail</th><th>Employee ID</th><th>Status</th><th>Registered</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
       }
       pager($('userPager'), data.count, page, loadUsers);
+      loadThumbs();
     } catch (error) { $('userTable').innerHTML = `<div class="empty">${FT.esc(error.message)}</div>`; }
   }
   $('uApply').addEventListener('click', () => loadUsers(1));
   $('uSearch').addEventListener('keydown', (e) => { if (e.key === 'Enter') loadUsers(1); });
   $('uStatus').addEventListener('change', () => loadUsers(1));
+
+  // ------------------------------------------------------------- photos
+  const photoUrls = new Map();  // user id -> blob: URL (photos need the Authorization header)
+
+  function forgetPhoto(id) {
+    if (photoUrls.has(id)) { URL.revokeObjectURL(photoUrls.get(id)); photoUrls.delete(id); }
+  }
+
+  async function photoUrl(id) {
+    if (photoUrls.has(id)) return photoUrls.get(id);
+    const response = await fetch(`${FT.origin}/api/v1/admin/users/${id}/photo`,
+      { headers: { Authorization: `Bearer ${token}` } });
+    if (response.status === 401) { logout(); throw new Error('Session expired'); }
+    if (!response.ok) throw new Error('No photo');
+    const url = URL.createObjectURL(await response.blob());
+    photoUrls.set(id, url);
+    return url;
+  }
+
+  function loadThumbs() {
+    $('userTable').querySelectorAll('img[data-photo]').forEach(async (img) => {
+      try { img.src = await photoUrl(Number(img.dataset.photo)); } catch { img.removeAttribute('src'); }
+    });
+  }
+
+  let modalUserId = null;
+
+  async function openModal(id) {
+    const user = state.userMap.get(id);
+    if (!user) return;
+    modalUserId = id;
+    $('pmName').textContent = user.name;
+    $('pmMeta').textContent = [user.email, user.employee_id, 'registered ' + FT.time(user.created_at)]
+      .filter(Boolean).join(' · ');
+    $('pmToggle').textContent = user.is_active ? 'Disable user' : 'Approve user';
+    $('pmMsg').classList.add('hidden');
+    try { $('pmImg').src = await photoUrl(id); } catch { $('pmImg').removeAttribute('src'); }
+    $('photoModal').classList.remove('hidden');
+  }
+
+  function closeModal() { $('photoModal').classList.add('hidden'); modalUserId = null; }
+
+  $('userTable').addEventListener('click', (event) => {
+    const img = event.target.closest('img[data-photo]');
+    if (img) openModal(Number(img.dataset.photo));
+  });
+  $('pmClose').addEventListener('click', closeModal);
+  $('photoModal').addEventListener('click', (event) => { if (event.target === $('photoModal')) closeModal(); });
+  document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeModal(); });
+
+  $('pmToggle').addEventListener('click', async () => {
+    const user = state.userMap.get(modalUserId);
+    if (!user) return;
+    try {
+      await api(`/api/v1/admin/users/${user.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_active: !user.is_active }),
+      });
+      closeModal(); loadUsers(state.users); loadOverview();
+    } catch (error) { FT.banner($('pmMsg'), 'err', error.message); }
+  });
+
+  $('pmDeletePhoto').addEventListener('click', async () => {
+    if (!confirm('Delete this photo? The account and face data stay, but the photo cannot be restored.')) return;
+    try {
+      await api(`/api/v1/admin/users/${modalUserId}/photo`, { method: 'DELETE' });
+      forgetPhoto(modalUserId);
+      closeModal(); loadUsers(state.users);
+    } catch (error) { FT.banner($('pmMsg'), 'err', error.message); }
+  });
 
   $('userTable').addEventListener('click', async (event) => {
     const button = event.target.closest('button[data-act]');
@@ -178,6 +254,7 @@
         });
       } else if (confirm(`Delete "${button.dataset.name}" with their face data and attendance history? This cannot be undone.`)) {
         await api(`/api/v1/admin/users/${id}`, { method: 'DELETE' });
+        forgetPhoto(Number(id));
       } else { return; }
       loadUsers(state.users);
       loadOverview();

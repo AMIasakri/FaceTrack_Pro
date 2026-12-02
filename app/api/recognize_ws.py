@@ -60,7 +60,7 @@ async def recognize_websocket(websocket: WebSocket, check_type: str = "check_in"
     if check_type not in CHECK_TYPES:
         check_type = "check_in"
 
-    async def on_passed(embedding: np.ndarray) -> dict:
+    async def on_passed(embedding: np.ndarray, _frame: np.ndarray) -> dict:
         return await asyncio.to_thread(_recognize, embedding, check_type)
 
     await run_session(websocket, on_passed)

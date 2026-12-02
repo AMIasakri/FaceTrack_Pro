@@ -6,6 +6,7 @@ Environment variables are set BEFORE the app is imported so tests never touch th
 """
 
 import os
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -19,6 +20,7 @@ os.environ.update(
         "JWT_SECRET_KEY": "x" * 48,
         "TIMEZONE": "UTC",
         "PRELOAD_MODELS": "false",
+        "PHOTOS_DIR": str(_TMP / "faces"),
         "FACE_SIMILARITY_THRESHOLD": "0.5",
         "ATTENDANCE_COOLDOWN_MINUTES": "5",
         "LOGIN_MAX_ATTEMPTS": "5",
@@ -46,6 +48,7 @@ def clean_db():
     """Fresh tables for every test."""
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
+    shutil.rmtree(_TMP / "faces", ignore_errors=True)
     login_limiter.reset("testclient")
     yield
 

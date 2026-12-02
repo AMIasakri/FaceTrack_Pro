@@ -86,6 +86,11 @@ class Settings(BaseSettings):
     ENROLLMENT_TOKEN_TTL_SECONDS: int = Field(default=120)
     AUTO_APPROVE_SIGNUPS: bool = Field(default=False)
 
+    # === Registration photos (shown to admins; delete with the user) ===
+    STORE_FACE_PHOTOS: bool = Field(default=True)
+    FACE_PHOTO_MAX_SIZE: int = Field(default=480)  # long side in pixels
+    PHOTOS_DIR: str = Field(default="")  # empty = data/faces
+
     # === GPU ===
     USE_GPU: bool = Field(default=True)
     CUDA_VISIBLE_DEVICES: str = Field(default="0")

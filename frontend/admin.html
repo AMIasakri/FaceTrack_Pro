@@ -84,6 +84,19 @@
       </section>
     </div>
   </main>
+  <div class="modal hidden" id="photoModal" role="dialog" aria-modal="true" aria-labelledby="pmName">
+    <div class="card modal-card">
+      <img id="pmImg" class="modal-photo" alt="Registration photo">
+      <h2 id="pmName"></h2>
+      <div class="muted" id="pmMeta"></div>
+      <div class="banner hidden" id="pmMsg"></div>
+      <div class="row mt">
+        <button class="btn primary" id="pmToggle" type="button"></button>
+        <button class="btn danger" id="pmDeletePhoto" type="button">Delete photo</button>
+        <button class="btn" id="pmClose" type="button">Close</button>
+      </div>
+    </div>
+  </div>
   <script src="common.js"></script>
   <script src="admin.js"></script>
 </body>

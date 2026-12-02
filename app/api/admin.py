@@ -8,6 +8,7 @@ from datetime import date, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi.responses import FileResponse
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
@@ -18,6 +19,7 @@ from app.models.attendance import Attendance
 from app.models.user import User
 from app.schemas import UserUpdate
 from app.services.attendance import CHECK_TYPES, serialize
+from app.services.photos import delete_photo, has_photo, photo_path
 
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"], dependencies=[Depends(require_admin)])
 
@@ -32,6 +34,7 @@ def _user_dict(user: User) -> dict:
         "email": user.email,
         "employee_id": user.employee_id,
         "is_active": user.is_active,
+        "has_photo": has_photo(user.id),
         "created_at": to_iso(user.created_at),
     }
 
@@ -149,6 +152,25 @@ def delete_user(user_id: int, db: DbSession):
     """Permanently delete a user, their face embedding and their attendance history."""
     db.delete(_get_user(db, user_id))
     db.commit()
+    delete_photo(user_id)
+    return Response(status_code=204)
+
+
+@router.get("/users/{user_id}/photo")
+def get_user_photo(user_id: int, db: DbSession):
+    """The photo the user registered with (admin only, never cached)."""
+    _get_user(db, user_id)
+    path = photo_path(user_id)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="No photo stored for this user")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@router.delete("/users/{user_id}/photo", status_code=204)
+def delete_user_photo(user_id: int, db: DbSession):
+    """Remove only the photo (the face embedding and the account stay)."""
+    _get_user(db, user_id)
+    delete_photo(user_id)
     return Response(status_code=204)
 
 
