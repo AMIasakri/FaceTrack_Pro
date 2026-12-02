@@ -1,267 +1,253 @@
 """
 FaceTrack Pro - Liveness Detection
-Detects if a face is real (live person) or fake (photo/video).
+Detects whether the person in front of the camera is a live person (not a photo/screen).
 
-Methods:
-1. Eye Blink Detection (EAR - Eye Aspect Ratio)
-2. Head Movement Detection
-3. Texture Analysis (Laplacian variance)
+Challenge-response checklist (one MediaPipe Face Mesh instance per session):
+1. Eye blink          (EAR - Eye Aspect Ratio)
+2. Head turn          (random direction chosen by the server, normalised by face width)
+3. Texture sanity     (Laplacian variance on the face crop - rejects blurry/tiny faces)
 
-Optimized for CPU (lightweight, no GPU required).
+Note: this raises the bar against printed photos and simple replays, but it is NOT a
+certified anti-spoofing system (no depth / IR). Treat it accordingly.
 """
 
 import logging
+import secrets
+import time
 from collections import deque
 
 import cv2
-import mediapipe as mp
 import numpy as np
 
 logger = logging.getLogger(__name__)
+
+# Eye landmark indices (6 points per eye)
+LEFT_EYE = [33, 160, 158, 133, 153, 144]
+RIGHT_EYE = [362, 385, 387, 263, 373, 380]
+# Nose tip and the two face edges, used for a resolution-independent yaw estimate
+NOSE_TIP, FACE_EDGE_A, FACE_EDGE_B = 1, 234, 454
+
+FRONTAL_MAX = 0.07  # |yaw| below this counts as "looking at the camera"
+MAX_BLINK_FRAMES = 12  # eyes closed longer than this is not a blink
+EAR_HISTORY = 30  # frames used to learn this person's "eyes open" level
+CLOSED_FRACTION = 0.8  # closed = below 80% of the person's open-eye EAR
+WARMUP_FRAMES = 5  # frames needed before blinks are evaluated
+MIN_PLAUSIBLE_OPEN_EAR = 0.18
+MIN_FACE_PIXELS = 40
 
 
 class LivenessDetector:
     """
     Liveness detection using MediaPipe Face Mesh.
 
-    Tracks:
-    - Eye blinks (via EAR)
-    - Head movement (via face landmarks)
-    - Texture (via Laplacian variance)
+    Args:
+        ear_threshold: EAR below this = eye closed.
+        turn_threshold: Required |yaw| (nose offset / face width) for the head-turn challenge.
+        texture_min: Minimum Laplacian variance of the face crop.
+        session_timeout: Seconds allowed to finish the checklist before it restarts.
+        challenge: "left" / "right" / "random" / "any". "left"/"right" are given from the
+            point of view of a *mirrored* preview (what the user sees on screen).
+            "any" accepts a turn in either direction (used by the CLI scripts).
     """
 
     def __init__(
         self,
         ear_threshold: float = 0.25,
-        blink_timeout: float = 2.0,
-        movement_threshold: float = 10.0,
+        blink_timeout: float = 2.0,  # kept for backwards compatibility (unused)
+        movement_threshold: float = 0.15,
+        texture_min: float = 60.0,
+        session_timeout: float = 30.0,
+        challenge: str = "any",
     ):
-        """
-        Initialize liveness detector.
+        import mediapipe as mp  # lazy: heavy import
 
-        Args:
-            ear_threshold: EAR below this = eye closed.
-            blink_timeout: Max seconds to wait for a blink.
-            movement_threshold: Min pixel movement to count as head movement.
-        """
         self.ear_threshold = ear_threshold
-        self.blink_timeout = blink_timeout
-        self.movement_threshold = movement_threshold
+        self.turn_threshold = movement_threshold
+        self.texture_min = texture_min
+        self.session_timeout = session_timeout
+        self.challenge_mode = challenge
 
-        # MediaPipe Face Mesh
         self.mp_face_mesh = mp.solutions.face_mesh
         self.face_mesh = self.mp_face_mesh.FaceMesh(
             static_image_mode=False,
             max_num_faces=1,
-            refine_landmarks=True,
+            refine_landmarks=False,
             min_detection_confidence=0.5,
             min_tracking_confidence=0.5,
         )
+        self.reset()
+        logger.debug("LivenessDetector initialized (challenge=%s)", self.challenge)
 
-        # Eye landmark indices (6 points per eye)
-        self.LEFT_EYE = [33, 160, 158, 133, 153, 144]
-        self.RIGHT_EYE = [362, 385, 387, 263, 373, 380]
-
-        # State tracking (persistent checklist - in RAM only, not saved to disk)
-        self.blink_history = deque(maxlen=30)
-        self.head_positions = deque(maxlen=30)
-
-        # Persistent checkmarks (once True, stays True until reset)
+    # ------------------------------------------------------------------ state
+    def reset(self) -> None:
+        """Start a new session with a fresh (random) challenge."""
+        self.challenge = (
+            secrets.choice(["left", "right"])
+            if self.challenge_mode == "random"
+            else self.challenge_mode
+        )
+        self.started_at = time.monotonic()
         self.blink_detected = False
         self.head_movement_detected = False
         self.texture_detected = False
+        self._closed_frames = 0
+        self._seen_frontal = False
+        self._ear_history: deque[float] = deque(maxlen=EAR_HISTORY)
 
-        self.last_blink_time = 0.0
+    @property
+    def all_passed(self) -> bool:
+        return self.blink_detected and self.head_movement_detected and self.texture_detected
 
-        logger.info("LivenessDetector initialized")
+    def update_state(self, ear: float, yaw: float, texture_score: float) -> None:
+        """Advance the checklist with one frame's measurements (pure logic, easy to test)."""
+        # Blink: eyes closed for >=1 frame, then open again.
+        # "Closed" must be below the fixed threshold AND clearly below this person's own
+        # open-eye level (some people's open eyes already measure ~0.21).
+        self._ear_history.append(ear)
+        if len(self._ear_history) >= WARMUP_FRAMES:  # first frames only learn the open-eye level
+            open_level = float(np.percentile(self._ear_history, 90))
+            closed_limit = self.ear_threshold
+            if open_level >= MIN_PLAUSIBLE_OPEN_EAR:  # ignore a "baseline" learned from closed eyes
+                closed_limit = min(closed_limit, CLOSED_FRACTION * open_level)
+            if ear < closed_limit:
+                self._closed_frames += 1
+            else:
+                if 1 <= self._closed_frames <= MAX_BLINK_FRAMES:
+                    self.blink_detected = True
+                self._closed_frames = 0
 
-    def _calculate_ear(self, eye_points: np.ndarray) -> float:
-        """
-        Calculate Eye Aspect Ratio (EAR) using 6 points.
+        # Head turn: must first be frontal, then turn in the requested direction
+        if abs(yaw) < FRONTAL_MAX:
+            self._seen_frontal = True
+        if self._seen_frontal and not self.head_movement_detected:
+            # yaw > 0: nose moved to the image's right = left side of a mirrored preview
+            if self.challenge == "left":
+                done = yaw > self.turn_threshold
+            elif self.challenge == "right":
+                done = yaw < -self.turn_threshold
+            else:
+                done = abs(yaw) > self.turn_threshold
+            self.head_movement_detected = done
 
-        EAR = (|p2-p6| + |p3-p5|) / (2 * |p1-p4|)
+        if texture_score >= self.texture_min:
+            self.texture_detected = True
 
-        Args:
-            eye_points: 6 points of the eye.
+    def instruction(self) -> str:
+        if self.all_passed:
+            return "Verified"
+        if not self.blink_detected:
+            return "Blink once"
+        if not self.head_movement_detected:
+            side = {"left": "left", "right": "right"}.get(self.challenge)
+            return f"Turn your head to the {side}" if side else "Turn your head slightly"
+        return "Move closer and improve the lighting"
 
-        Returns:
-            EAR value (lower = more closed).
-        """
-        # Vertical distances
+    # --------------------------------------------------------------- geometry
+    @staticmethod
+    def _calculate_ear(eye_points: np.ndarray) -> float:
+        """EAR = (|p2-p6| + |p3-p5|) / (2 * |p1-p4|); lower = more closed."""
         v1 = np.linalg.norm(eye_points[1] - eye_points[5])
         v2 = np.linalg.norm(eye_points[2] - eye_points[4])
-        # Horizontal distance
         h = np.linalg.norm(eye_points[0] - eye_points[3])
+        return 0.0 if h == 0 else float((v1 + v2) / (2.0 * h))
 
-        if h == 0:
+    @staticmethod
+    def _points(landmarks, indices, width: int, height: int) -> np.ndarray:
+        return np.array([[landmarks[i].x * width, landmarks[i].y * height] for i in indices])
+
+    @staticmethod
+    def _yaw(landmarks) -> float:
+        """Nose offset from the face centre divided by face width (about -0.3 .. 0.3)."""
+        a, b, nose = landmarks[FACE_EDGE_A], landmarks[FACE_EDGE_B], landmarks[NOSE_TIP]
+        width = abs(b.x - a.x)
+        if width < 1e-6:
             return 0.0
+        return float((nose.x - (a.x + b.x) / 2.0) / width)
 
-        ear = (v1 + v2) / (2.0 * h)
-        return float(ear)
-
-    def _get_eye_points(self, landmarks, indices, image_shape) -> np.ndarray:
-        """Extract eye landmark coordinates."""
-        h, w = image_shape[:2]
-        points = []
-        for idx in indices:
-            lm = landmarks.landmark[idx]
-            points.append([lm.x * w, lm.y * h])
-        return np.array(points)
-
-    def _calculate_head_position(self, landmarks, image_shape) -> tuple[float, float]:
-        """Calculate head center position (nose tip)."""
-        h, w = image_shape[:2]
-        nose = landmarks.landmark[1]
-        return (nose.x * w, nose.y * h)
-
-    def _analyze_texture(self, image: np.ndarray, face_bbox: tuple) -> float:
-        """
-        Analyze texture using Laplacian variance.
-
-        Real faces have more texture variance than flat photos/screens.
-        """
-        x1, y1, x2, y2 = face_bbox
-        face_roi = image[y1:y2, x1:x2]
-
-        if face_roi.size == 0:
+    def _texture(self, image: np.ndarray, landmarks) -> float:
+        """Laplacian variance on the face bounding box (derived from the landmarks)."""
+        h, w = image.shape[:2]
+        xs = [lm.x for lm in landmarks]
+        ys = [lm.y for lm in landmarks]
+        x1, x2 = max(0, int(min(xs) * w)), min(w, int(max(xs) * w))
+        y1, y2 = max(0, int(min(ys) * h)), min(h, int(max(ys) * h))
+        if x2 - x1 < MIN_FACE_PIXELS or y2 - y1 < MIN_FACE_PIXELS:
             return 0.0
+        gray = cv2.cvtColor(image[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
+        return float(cv2.Laplacian(gray, cv2.CV_64F).var())
 
-        gray = cv2.cvtColor(face_roi, cv2.COLOR_BGR2GRAY)
-        laplacian = cv2.Laplacian(gray, cv2.CV_64F)
-        variance = laplacian.var()
-
-        return float(variance)
-
+    # ----------------------------------------------------------------- public
     def check_liveness_single_frame(self, image: np.ndarray) -> dict:
-        """Check liveness on a single frame (for testing)."""
+        """Measure one frame without touching the checklist state."""
         rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
         results = self.face_mesh.process(rgb)
-
         if not results.multi_face_landmarks:
-            return {
-                "face_detected": False,
-                "ear_left": 0.0,
-                "ear_right": 0.0,
-                "ear_avg": 0.0,
-                "eyes_closed": False,
-                "head_position": (0, 0),
-                "texture_score": 0.0,
-            }
+            return {"face_detected": False, "landmarks": []}
 
-        landmarks = results.multi_face_landmarks[0]
-
-        # Calculate EAR
-        left_eye_pts = self._get_eye_points(landmarks, self.LEFT_EYE, image.shape)
-        right_eye_pts = self._get_eye_points(landmarks, self.RIGHT_EYE, image.shape)
-
-        ear_left = self._calculate_ear(left_eye_pts)
-        ear_right = self._calculate_ear(right_eye_pts)
-        ear_avg = (ear_left + ear_right) / 2
-
-        # Head position
-        head_pos = self._calculate_head_position(landmarks, image.shape)
-
-        # Texture
+        lm = results.multi_face_landmarks[0].landmark
         h, w = image.shape[:2]
-        face_bbox = (int(w * 0.2), int(h * 0.2), int(w * 0.8), int(h * 0.8))
-        texture_score = self._analyze_texture(image, face_bbox)
-
+        ear_left = self._calculate_ear(self._points(lm, LEFT_EYE, w, h))
+        ear_right = self._calculate_ear(self._points(lm, RIGHT_EYE, w, h))
+        ear_avg = (ear_left + ear_right) / 2
         return {
             "face_detected": True,
             "ear_left": ear_left,
             "ear_right": ear_right,
             "ear_avg": ear_avg,
             "eyes_closed": ear_avg < self.ear_threshold,
-            "head_position": head_pos,
-            "texture_score": texture_score,
+            "yaw": self._yaw(lm),
+            "texture_score": self._texture(image, lm),
+            "landmarks": [[round(p.x, 3), round(p.y, 3)] for p in lm],
         }
 
     def process_frame(self, image: np.ndarray) -> dict:
-        """Process a single frame and update liveness state."""
-        result = self.check_liveness_single_frame(image)
+        """Process a frame, update the checklist and return the full status."""
+        restarted = False
+        if not self.all_passed and time.monotonic() - self.started_at > self.session_timeout:
+            self.reset()
+            restarted = True
 
-        if not result["face_detected"]:
-            return {
-                "face_detected": False,
-                "is_live": False,
-                "all_passed": False,
-                "reason": "No face detected",
-                "blink_detected": self.blink_detected,
-                "head_movement_detected": self.head_movement_detected,
-                "texture_detected": self.texture_detected,
-            }
+        m = self.check_liveness_single_frame(image)
+        if m["face_detected"]:
+            self.update_state(m["ear_avg"], m["yaw"], m["texture_score"])
 
-        # Track blink
-        self.blink_history.append(result["eyes_closed"])
-
-        # Persistent blink detection (once detected, stays true)
-        if (
-            not self.blink_detected
-            and len(self.blink_history) >= 3
-            and self.blink_history[-3]
-            and not self.blink_history[-1]
-        ):
-            self.blink_detected = True
-            logger.info("Blink detected!")
-
-        # Track head movement
-        self.head_positions.append(result["head_position"])
-
-        head_movement = 0.0
-        if len(self.head_positions) >= 2:
-            prev = np.array(self.head_positions[-2])
-            curr = np.array(self.head_positions[-1])
-            head_movement = float(np.linalg.norm(curr - prev))
-
-        # Persistent head movement detection
-        if head_movement > self.movement_threshold:
-            self.head_movement_detected = True
-
-        # Persistent texture detection
-        if result["texture_score"] > 100:
-            self.texture_detected = True
-
-        # === Check if all passed ===
-        all_passed = self.blink_detected and self.head_movement_detected and self.texture_detected
-
-        # === Determine overall status ===
-        is_live = all_passed
-        reason = "All checks passed!" if all_passed else "Waiting for checklist..."
-
+        passed = self.all_passed
         return {
-            "face_detected": True,
-            "is_live": is_live,
-            "all_passed": all_passed,
-            "reason": reason,
+            "face_detected": m["face_detected"],
+            "is_live": passed,
+            "all_passed": passed,
+            "restarted": restarted,
+            "challenge": self.challenge,
+            "instruction": (
+                "Position your face in the frame" if not m["face_detected"] else self.instruction()
+            ),
+            "reason": "All checks passed!" if passed else "Waiting for checklist...",
             "blink_detected": self.blink_detected,
             "head_movement_detected": self.head_movement_detected,
             "texture_detected": self.texture_detected,
-            "ear_avg": result["ear_avg"],
-            "head_movement": head_movement,
-            "texture_score": result["texture_score"],
+            "ear_avg": round(m.get("ear_avg", 0.0), 3),
+            "yaw": round(m.get("yaw", 0.0), 3),
+            "texture_score": round(m.get("texture_score", 0.0), 1),
+            "landmarks": m["landmarks"],
         }
 
-    def reset(self):
-        """Reset liveness state (for new session)."""
-        self.blink_history.clear()
-        self.head_positions.clear()
-        self.blink_detected = False
-        self.head_movement_detected = False
-        self.texture_detected = False
-        self.last_blink_time = 0.0
+    def contour_connections(self) -> list[list[int]]:
+        """Index pairs for drawing the face contours (eyes, lips, brows, oval)."""
+        return [[int(a), int(b)] for a, b in self.mp_face_mesh.FACEMESH_CONTOURS]
 
-    def close(self):
+    def close(self) -> None:
         """Release MediaPipe resources."""
         self.face_mesh.close()
 
 
-# === Singleton ===
-_detector: LivenessDetector | None = None
+def create_liveness_detector(challenge: str = "random") -> LivenessDetector:
+    """Build a detector configured from settings (one per WebSocket session)."""
+    from app.config import settings
 
-
-def get_liveness_detector() -> LivenessDetector:
-    """Get or create global LivenessDetector instance."""
-    global _detector
-    if _detector is None:
-        _detector = LivenessDetector()
-    return _detector
+    return LivenessDetector(
+        ear_threshold=settings.LIVENESS_EAR_THRESHOLD,
+        movement_threshold=settings.LIVENESS_TURN_THRESHOLD,
+        texture_min=settings.LIVENESS_TEXTURE_MIN,
+        session_timeout=settings.LIVENESS_SESSION_TIMEOUT,
+        challenge=challenge,
+    )

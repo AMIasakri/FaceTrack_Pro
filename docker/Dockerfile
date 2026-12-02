@@ -1,58 +1,49 @@
 # === FaceTrack Pro - Dockerfile ===
-# Multi-stage build for smaller image
+# Multi-stage build: compile dependencies once, ship a slim non-root runtime image.
+# Build from the project root:  docker build -f docker/Dockerfile -t facetrack-pro .
 
 # === Stage 1: Builder ===
 FROM python:3.11-slim AS builder
 
-WORKDIR /app
-
-# Install build dependencies
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy requirements first (for better caching)
-COPY requirements.txt .
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
 
-# Install Python packages
-RUN pip install --no-cache-dir --user -r requirements.txt
+COPY requirements.txt .
+RUN pip install --no-cache-dir --upgrade pip wheel cython \
+    && pip install --no-cache-dir -r requirements.txt
 
 
 # === Stage 2: Runtime ===
 FROM python:3.11-slim
 
-WORKDIR /app
-
-# Install runtime dependencies (OpenCV needs these)
+# OpenCV / MediaPipe / ONNX Runtime system libraries
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libgl1 \
-    libglib2.0-0 \
-    libsm6 \
-    libxext6 \
-    libxrender1 \
+    libgl1 libglib2.0-0 libsm6 libxext6 libxrender1 libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy installed packages from builder
-COPY --from=builder /root/.local /root/.local
+RUN useradd --create-home --uid 1000 app
+COPY --from=builder /opt/venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH" \
+    PYTHONUNBUFFERED=1 \
+    HOST=0.0.0.0 \
+    FACE_MODEL_ROOT=/app/data/models
 
-# Make sure scripts in .local are usable
-ENV PATH=/root/.local/bin:$PATH
-
-# Copy application
+WORKDIR /app
 COPY app/ ./app/
 COPY frontend/ ./frontend/
 COPY scripts/ ./scripts/
-COPY data/ ./data/
 
-# Create data directories
-RUN mkdir -p data/faces data/models data/logs
+# data/ is a volume (database, models, logs) - it is NOT copied into the image
+RUN mkdir -p data/faces data/models data/logs && chown -R app:app /app
+USER app
 
-# Expose port
 EXPOSE 8000
 
-# Health check
-HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')" || exit 1
 
-# Run the app
+# Single worker on purpose: enrollment tokens and the login limiter live in memory
 CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

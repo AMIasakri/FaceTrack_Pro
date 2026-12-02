@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "facetrack-pro"
-version = "0.1.0"
+version = "0.2.0"
 description = "AI-powered face recognition attendance system with liveness detection"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -36,6 +36,7 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]

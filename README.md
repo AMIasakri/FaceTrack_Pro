@@ -4,96 +4,140 @@
 
 [![Python](https://img.shields.io/badge/Python-3.11-blue?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![InsightFace](https://img.shields.io/badge/InsightFace-2.1-orange)](https://github.com/deepinsight/insightface)
+[![InsightFace](https://img.shields.io/badge/InsightFace-0.7.3-orange)](https://github.com/deepinsight/insightface)
 [![MediaPipe](https://img.shields.io/badge/MediaPipe-0.10.14-4285F4?logo=google&logoColor=white)](https://mediapipe.dev/)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-13%20passed-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/Tests-78%20passed-brightgreen)](tests/)
 
 ---
 
 ## 📌 About
 
-**FaceTrack Pro** is a production-ready face recognition attendance system that combines:
+FaceTrack Pro records attendance by recognising faces in the browser. Everything that matters for
+security happens **on the server**: liveness, recognition and the attendance record itself.
 
-- 🎯 **Face Recognition** — Powered by InsightFace (ArcFace, 512-dim embeddings)
-- 🛡️ **Liveness Detection** — Anti-spoofing (blink, head movement, texture analysis)
-- 🌐 **Web Application** — FastAPI + modern UI
-- 📊 **Admin Dashboard** — Real-time stats & attendance list
-- 🐳 **Docker Ready** — Easy deployment
-- ✅ **Tested** — 13 automated tests
+- 🎯 **Face recognition** — InsightFace (ArcFace, 512-dim embeddings; only embeddings are stored, never photos)
+- 🛡️ **Liveness challenge** — blink + a *random* head-turn direction + face sharpness, per connection
+- 🔐 **Admin panel** — JWT login, dashboard, attendance history, user approval, CSV export
+- 🧑‍💼 **Safe registration** — liveness → one-time server token → *pending* account → admin approves
+- 🐳 **Docker ready**, ✅ **78 automated tests**
 
-**Built for companies** that need reliable, contactless attendance tracking.
+> ⚠️ The liveness check raises the bar against printed photos and simple replays, but it is
+> software-only (no depth/IR sensor). Do not rely on it alone for high-security use.
 
----
+## 🚀 Quick start
 
-## ✨ Features
-
-### 🔐 Authentication & Signup
-- Face-based signup with **liveness verification**
-- Real-time face mesh overlay (MediaPipe)
-- Store 512-dim face embeddings (not raw images — privacy first)
-
-### 🎯 Recognition & Attendance
-- Real-time face recognition from database
-- **Liveness check before recognition** (anti-spoofing)
-- Automatic attendance recording (check-in / check-out)
-- Prevent duplicate check-ins within 5 minutes
-
-### 📊 Admin Dashboard
-- Real-time statistics (total users, today's attendance, weekly)
-- Attendance list with similarity scores
-- User management list
-- Clean, responsive UI
-
-### 🛡️ Liveness Detection
-- **Eye blink detection** (EAR — Eye Aspect Ratio)
-- **Head movement tracking** (nose tip displacement)
-- **Texture analysis** (Laplacian variance)
-- Persistent checklist (once passed, stays passed)
-
----
-
-## 🛠️ Tech Stack
-
-| Layer | Technology |
-|---|---|
-| **Backend** | FastAPI, Uvicorn |
-| **Face Recognition** | InsightFace (buffalo_sc), ONNX Runtime |
-| **Liveness** | MediaPipe Face Mesh, OpenCV |
-| **Database** | SQLite (Phase 1) → PostgreSQL (Phase 2) |
-| **Frontend** | HTML5, CSS3, JavaScript (Vanilla) |
-| **Real-time** | WebSocket |
-| **Testing** | pytest, pytest-asyncio |
-| **Code Quality** | Ruff, Black, MyPy |
-| **Container** | Docker, Docker Compose |
-
----
-
-## 🚀 Quick Start
-
-### Prerequisites
-- **Python 3.11** (not 3.12+ — compatibility issues)
-- **Webcam** (for liveness & recognition)
-- **NVIDIA GPU** (optional — CPU works but slower)
-
-### Installation
+**Prerequisites:** Python **3.11**, a webcam. On Windows, `insightface` compiles a small extension, so
+install the *Microsoft C++ Build Tools* first if `pip` complains.
 
 ```bash
-# 1. Clone
 git clone https://github.com/AMIasakri/FaceTrack-Pro.git
 cd FaceTrack-Pro
 
-# 2. Virtual environment
 python -m venv venv
-venv\Scripts\activate          # Windows
-# source venv/bin/activate     # Linux/Mac
+venv\Scripts\activate            # Windows
+# source venv/bin/activate       # Linux / macOS
 
-# 3. Install dependencies
-pip install -r requirements.txt
+pip install -r requirements.txt  # (use requirements-dev.txt to also get pytest/ruff/black/mypy)
 
-# 4. Configure
-cp .env.example .env
-# Edit .env with your settings
+copy .env.example .env           # Windows   (Linux/macOS: cp .env.example .env)
+# edit .env: set ADMIN_PASSWORD (min 8 chars) and TIMEZONE
 
-# 5. Run
 python -m uvicorn app.main:app --reload
+```
+
+Open **http://127.0.0.1:8000** (the first start downloads the ~15 MB `buffalo_sc` model).
+
+| Page | URL |
+|---|---|
+| Home | `/static/index.html` (also `/`) |
+| Check in / out | `/static/login.html` |
+| Register | `/static/signup.html` |
+| Admin panel | `/static/admin.html` |
+| API docs (DEBUG only) | `/docs` |
+
+The browser only allows camera access on `http://localhost` / `127.0.0.1` or over **HTTPS**.
+
+## 🔄 How it works
+
+1. **Register** – the browser streams frames to `/ws/liveness`. After blink + head turn the server
+   stores the verified face in memory and returns a one-time token. The form posts the token plus
+   name/e-mail/ID to `POST /api/v1/signup`. The account is *pending* until an admin approves it.
+2. **Check in / out** – the browser streams frames to `/ws/recognize`. After the liveness checklist
+   the server checks that the same single face was present all along, matches it against active
+   users and **records the attendance itself** (5-minute duplicate cooldown).
+3. **Admin** – `/static/admin.html`: overview with a 7-day chart, filterable attendance table,
+   user search / approve / disable / delete, and CSV export.
+
+## ⚙️ Configuration (`.env`)
+
+See [`.env.example`](.env.example) for every option. The important ones:
+
+| Variable | Purpose |
+|---|---|
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Admin login. Empty password = login disabled |
+| `JWT_SECRET_KEY` | Token signing key. Empty = random per start |
+| `TIMEZONE` | IANA zone for "today", daily stats, CSV (data is stored in UTC) |
+| `AUTO_APPROVE_SIGNUPS` | `True` skips admin approval |
+| `FACE_SIMILARITY_THRESHOLD` | Match strictness (default 0.5) |
+| `LIVENESS_TEXTURE_MIN`, `LIVENESS_TURN_THRESHOLD` | Tune if your webcam fails the checklist |
+| `DEBUG` | `False` in production: hides `/docs` and **refuses to start** with weak secrets |
+
+## 🔌 API (admin endpoints need `Authorization: Bearer <token>`)
+
+| Method | Path | |
+|---|---|---|
+| POST | `/api/v1/auth/login` | Get an admin token (rate limited) |
+| POST | `/api/v1/signup` | Redeem a liveness token, create a pending user |
+| GET | `/api/v1/admin/stats` | Dashboard numbers |
+| GET | `/api/v1/admin/users?status=&q=&page=` | Users (search, filter, pagination) |
+| PATCH / DELETE | `/api/v1/admin/users/{id}` | Approve / disable / edit / delete |
+| GET | `/api/v1/admin/attendance?date_from=&date_to=&user_id=&check_type=` | Attendance records |
+| GET | `/api/v1/admin/attendance/export.csv` | CSV export |
+| DELETE | `/api/v1/admin/attendance/{id}` | Delete a record |
+| WS | `/ws/liveness`, `/ws/recognize?check_type=check_in\|check_out` | Camera sessions |
+
+## 🧪 Tests & code quality
+
+```bash
+pip install -r requirements-dev.txt
+pytest                      # 78 tests, no camera or model download needed
+ruff check app tests
+black --check app tests
+mypy app --ignore-missing-imports
+```
+
+## 🐳 Docker
+
+```bash
+cp .env.example .env        # set ADMIN_PASSWORD and JWT_SECRET_KEY (DEBUG is forced to False)
+cd docker
+docker compose up --build   # http://localhost:8000
+```
+
+`data/` (database, models, logs) is a volume. Browsers need HTTPS for the camera on any
+non-localhost address, so put a reverse proxy (Caddy / nginx) with TLS in front.
+
+## 🛡️ Security notes & limitations
+
+- Run **one** server process: enrollment tokens and the login limiter are in memory.
+- Behind a reverse proxy, the login rate limiter sees the proxy's IP.
+- Deleting a user permanently deletes their embedding and attendance history.
+- Biometric data is personal data: get consent and follow your local regulations.
+- SQLite is fine for small teams; migrate to PostgreSQL (and Alembic) before scaling.
+
+## 📁 Project structure
+
+```
+app/
+  api/        auth, signup, admin, ws_session (shared), liveness_ws, recognize_ws, deps
+  core/       face_recognition, liveness, security, time_utils
+  services/   matching, attendance, enrollment
+  models/ schemas/ db/ config.py main.py
+frontend/     index, login (check-in), signup, admin  + styles.css, common.js, liveness-client.js
+tests/        78 tests      scripts/  CLI tools      docker/  Dockerfile + compose
+```
+
+## 📄 License
+
+MIT — see [LICENSE](LICENSE).

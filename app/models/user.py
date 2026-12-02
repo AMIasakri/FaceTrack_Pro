@@ -4,19 +4,27 @@ Stores user info and face embeddings.
 """
 
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 import numpy as np
-from sqlalchemy import DateTime, Integer, LargeBinary, String, func
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import DateTime, Integer, LargeBinary, String
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.time_utils import utcnow
 from app.db.database import Base
+
+if TYPE_CHECKING:
+    from app.models.attendance import Attendance
+
+EMBEDDING_DIM = 512
 
 
 class User(Base):
     """
     User model with face embedding.
 
-    The embedding is stored as binary (float32 numpy array).
+    The embedding is stored as binary (float32 numpy array, L2-normalised).
+    ``is_active=False`` means "pending approval" or "disabled": such users cannot check in.
     """
 
     __tablename__ = "users"
@@ -33,9 +41,11 @@ class User(Base):
 
     # Metadata
     is_active: Mapped[bool] = mapped_column(default=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime, server_default=func.now(), onupdate=func.now()
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+    attendances: Mapped[list["Attendance"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
     )
 
     def set_embedding(self, embedding: np.ndarray) -> None:

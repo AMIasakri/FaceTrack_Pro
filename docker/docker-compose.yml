@@ -1,4 +1,5 @@
-version: "3.9"
+# Usage (from the docker/ folder):  docker compose up --build
+# Needs ../.env with at least ADMIN_PASSWORD and JWT_SECRET_KEY (see .env.example)
 
 services:
   facetrack:
@@ -8,19 +9,15 @@ services:
     container_name: facetrack-pro
     ports:
       - "8000:8000"
-    volumes:
-      # Persist database
-      - ../data:/app/data
-      # Persist InsightFace models (avoid re-download)
-      - insightface_models:/root/.insightface
+    env_file:
+      - ../.env
     environment:
-      - DEBUG=False
-      - HOST=0.0.0.0
-      - PORT=8000
-      - DATABASE_URL=sqlite:///./data/facetrack.db
-      - USE_GPU=False
+      DEBUG: "False"
+      HOST: 0.0.0.0
+      USE_GPU: "False"
+      DATABASE_URL: sqlite:////app/data/facetrack.db
+      FACE_MODEL_ROOT: /app/data/models
+    volumes:
+      # Database, downloaded models and logs survive container re-creation
+      - ../data:/app/data
     restart: unless-stopped
-
-volumes:
-  insightface_models:
-    driver: local

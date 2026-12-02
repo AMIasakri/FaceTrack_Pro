@@ -1,267 +1,58 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>FaceTrack Pro - Signup</title>
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-
-        body {
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            min-height: 100vh;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            padding: 20px;
-        }
-
-        .container {
-            background: white;
-            border-radius: 20px;
-            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
-            padding: 40px;
-            max-width: 900px;
-            width: 100%;
-        }
-
-        h1 {
-            text-align: center;
-            color: #333;
-            margin-bottom: 10px;
-            font-size: 28px;
-        }
-
-        .subtitle {
-            text-align: center;
-            color: #666;
-            margin-bottom: 30px;
-            font-size: 14px;
-        }
-
-        .main-content {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 30px;
-        }
-
-        .camera-section {
-            display: flex;
-            flex-direction: column;
-            gap: 15px;
-        }
-
-        .video-wrapper {
-            position: relative;
-            width: 100%;
-            border-radius: 12px;
-            overflow: hidden;
-            background: #000;
-        }
-
-        #video {
-            width: 100%;
-            display: block;
-            transform: scaleX(-1);
-        }
-
-        #mesh-canvas {
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            pointer-events: none;
-            transform: scaleX(-1);
-        }
-
-        .checklist {
-            background: #f5f5f5;
-            border-radius: 12px;
-            padding: 15px;
-        }
-
-        .checklist h3 {
-            font-size: 14px;
-            color: #333;
-            margin-bottom: 10px;
-        }
-
-        .checklist-item {
-            display: flex;
-            align-items: center;
-            padding: 8px 0;
-            font-size: 13px;
-            color: #666;
-        }
-
-        .checklist-item .icon {
-            width: 20px;
-            height: 20px;
-            border-radius: 50%;
-            background: #ddd;
-            margin-right: 10px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 12px;
-            color: white;
-            transition: all 0.3s;
-        }
-
-        .checklist-item.passed .icon {
-            background: #4caf50;
-        }
-
-        .checklist-item.passed {
-            color: #4caf50;
-        }
-
-        .form-section {
-            display: flex;
-            flex-direction: column;
-            gap: 15px;
-        }
-
-        .form-group {
-            display: flex;
-            flex-direction: column;
-            gap: 5px;
-        }
-
-        .form-group label {
-            font-size: 13px;
-            color: #555;
-            font-weight: 600;
-        }
-
-        .form-group input {
-            padding: 12px;
-            border: 2px solid #e0e0e0;
-            border-radius: 8px;
-            font-size: 14px;
-            transition: border-color 0.3s;
-        }
-
-        .form-group input:focus {
-            outline: none;
-            border-color: #667eea;
-        }
-
-        .btn {
-            padding: 14px;
-            border: none;
-            border-radius: 8px;
-            font-size: 15px;
-            font-weight: 600;
-            cursor: pointer;
-            transition: all 0.3s;
-        }
-
-        .btn-primary {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-        }
-
-        .btn-primary:hover:not(:disabled) {
-            transform: translateY(-2px);
-            box-shadow: 0 10px 20px rgba(102, 126, 234, 0.4);
-        }
-
-        .btn-primary:disabled {
-            opacity: 0.5;
-            cursor: not-allowed;
-        }
-
-        .status {
-            padding: 12px;
-            border-radius: 8px;
-            font-size: 13px;
-            text-align: center;
-        }
-
-        .status.success {
-            background: #d4edda;
-            color: #155724;
-        }
-
-        .status.error {
-            background: #f8d7da;
-            color: #721c24;
-        }
-
-        .status.info {
-            background: #d1ecf1;
-            color: #0c5460;
-        }
-
-        @media (max-width: 768px) {
-            .main-content {
-                grid-template-columns: 1fr;
-            }
-        }
-    </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Register - FaceTrack Pro</title>
+  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-    <div class="container">
-        <h1>🚀 FaceTrack Pro</h1>
-        <p class="subtitle">Sign up with liveness detection</p>
-
-        <div class="main-content">
-            <div class="camera-section">
-                <div class="video-wrapper">
-                    <video id="video" autoplay playsinline></video>
-                    <canvas id="mesh-canvas"></canvas>
-                    <canvas id="canvas" style="display: none;"></canvas>
-                </div>
-
-                <div class="checklist">
-                    <h3>Liveness Checklist</h3>
-                    <div class="checklist-item" id="check-blink">
-                        <span class="icon">○</span>
-                        <span>Blink your eyes</span>
-                    </div>
-                    <div class="checklist-item" id="check-head">
-                        <span class="icon">○</span>
-                        <span>Move your head</span>
-                    </div>
-                    <div class="checklist-item" id="check-texture">
-                        <span class="icon">○</span>
-                        <span>Good texture</span>
-                    </div>
-                </div>
-            </div>
-
-            <div class="form-section">
-                <div class="form-group">
-                    <label for="name">Full Name *</label>
-                    <input type="text" id="name" placeholder="Amir Askari" required>
-                </div>
-
-                <div class="form-group">
-                    <label for="email">Email (optional)</label>
-                    <input type="email" id="email" placeholder="amir@example.com">
-                </div>
-
-                <div class="form-group">
-                    <label for="employee_id">Employee ID (optional)</label>
-                    <input type="text" id="employee_id" placeholder="EMP001">
-                </div>
-
-                <button class="btn btn-primary" id="submit-btn" disabled>
-                    Complete Signup
-                </button>
-
-                <div id="status" class="status info" style="display: none;"></div>
-            </div>
+  <header class="topbar"><div class="container">
+    <a class="brand" href="index.html">Face<span>Track</span> Pro</a>
+    <nav class="nav">
+      <a href="login.html">Check in / out</a><a class="active" href="signup.html">Register</a><a href="admin.html">Admin</a>
+    </nav>
+  </div></header>
+  <main class="container narrow">
+    <h1 class="page-title">Register your face</h1>
+    <p class="subtitle">Step 1: verify you are a real person. Step 2: enter your details. An administrator approves new accounts.</p>
+    <div class="grid two">
+      <section class="card">
+        <h2>1 · Liveness verification</h2>
+        <div class="camera" id="camera">
+          <video id="video" autoplay playsinline muted></video>
+          <canvas id="overlay"></canvas>
+          <div class="placeholder" id="placeholder">Press “Start camera” to begin</div>
+          <div class="instruction hidden" id="instruction"></div>
         </div>
+        <div class="row mt">
+          <button class="btn primary" id="start" type="button">Start camera</button>
+        </div>
+        <ul class="checklist" id="checklist">
+          <li data-check="blink"><span class="mark"></span><span class="label">Blink once</span></li>
+          <li data-check="turn"><span class="mark"></span><span class="label">Turn your head</span></li>
+          <li data-check="texture"><span class="mark"></span><span class="label">Clear, well-lit face</span></li>
+        </ul>
+        <div class="metrics" id="metrics"></div>
+        <div class="banner hidden" id="verifyBanner"></div>
+      </section>
+      <section class="card">
+        <h2>2 · Your details</h2>
+        <form id="form" autocomplete="off">
+          <label for="name">Full name *</label>
+          <input type="text" id="name" maxlength="100" required disabled>
+          <label for="email">E-mail (optional)</label>
+          <input type="email" id="email" maxlength="255" disabled>
+          <label for="employee">Employee ID (optional)</label>
+          <input type="text" id="employee" maxlength="50" disabled>
+          <button class="btn primary block mt" id="submit" type="submit" disabled>Complete registration</button>
+        </form>
+        <div class="banner hidden" id="banner"></div>
+      </section>
     </div>
-
-    <script src="signup.js"></script>
+  </main>
+  <script src="common.js"></script>
+  <script src="liveness-client.js"></script>
+  <script src="signup.js"></script>
 </body>
 </html>

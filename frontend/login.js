@@ -1,196 +1,97 @@
-// FaceTrack Pro - Login with Liveness + Recognition + Attendance
+/* FaceTrack Pro - check-in / check-out kiosk page */
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const camera = $('camera'), instruction = $('instruction'), banner = $('banner');
+  const result = $('result'), again = $('again'), checklist = $('checklist');
+  let checkType = 'check_in';
+  let finished = false;
 
-const video = document.getElementById('video');
-const canvas = document.getElementById('canvas');
-const meshCanvas = document.getElementById('mesh-canvas');
-const meshCtx = meshCanvas.getContext('2d');
-const resultDiv = document.getElementById('result');
-const statusDiv = document.getElementById('status');
+  const client = new LivenessClient({
+    video: $('video'),
+    overlay: $('overlay'),
+    path: '',
+    onState(state) {
+      instruction.classList.remove('hidden');
+      instruction.textContent = state.instruction;
+      renderChecklist(checklist, state);
+    },
+    onResult: showResult,
+    onError(message) { FT.banner(banner, 'err', message); },
+    onClose() {
+      instruction.classList.add('hidden');
+      if (!finished) { $('start').disabled = false; }
+    },
+  });
 
-let ws = null;
-let frameInterval = null;
-let recognitionHandled = false;
+  function reset() {
+    finished = false;
+    camera.classList.remove('ok', 'bad');
+    result.classList.add('hidden');
+    banner.classList.add('hidden');
+    again.classList.add('hidden');
+    checklist.querySelectorAll('li').forEach((li) => { li.classList.remove('done'); li.querySelector('.mark').textContent = ''; });
+  }
 
-async function startCamera() {
-    try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-            video: { width: 640, height: 480 }
-        });
-        video.srcObject = stream;
-        showStatus('📷 Camera ready. Connecting...', 'info');
-        connectWebSocket();
-    } catch (err) {
-        showStatus('❌ Could not access camera: ' + err.message, 'error');
+  function showResult(r) {
+    if (r.status === 'retry') {
+      FT.banner(banner, 'warn', r.message + ' A new challenge was started.');
+      camera.classList.add('bad');
+      setTimeout(() => camera.classList.remove('bad'), 1500);
+      return;
     }
-}
-
-function connectWebSocket() {
-    ws = new WebSocket('ws://127.0.0.1:8000/ws/recognize');
-
-    ws.onopen = () => {
-        showStatus('✅ Connected. Complete liveness checklist.', 'success');
-        startSendingFrames();
-    };
-
-    ws.onmessage = (event) => {
-        const result = JSON.parse(event.data);
-        updateChecklist(result);
-        drawMesh(result.landmarks, result.connections);
-        handleRecognition(result);
-    };
-
-    ws.onerror = () => {
-        showStatus('❌ WebSocket error.', 'error');
-    };
-
-    ws.onclose = () => {
-        if (frameInterval) clearInterval(frameInterval);
-    };
-}
-
-function startSendingFrames() {
-    frameInterval = setInterval(() => {
-        if (ws && ws.readyState === WebSocket.OPEN && video.videoWidth > 0) {
-            sendFrame();
-        }
-    }, 200);
-}
-
-function sendFrame() {
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(video, 0, 0);
-    const frameData = canvas.toDataURL('image/jpeg', 0.7);
-    ws.send(JSON.stringify({ frame: frameData }));
-}
-
-function drawMesh(landmarks, connections) {
-    if (!landmarks || landmarks.length === 0) {
-        meshCtx.clearRect(0, 0, meshCanvas.width, meshCanvas.height);
-        return;
-    }
-    if (meshCanvas.width !== video.videoWidth || meshCanvas.height !== video.videoHeight) {
-        meshCanvas.width = video.videoWidth;
-        meshCanvas.height = video.videoHeight;
-    }
-    meshCtx.clearRect(0, 0, meshCanvas.width, meshCanvas.height);
-    const w = meshCanvas.width, h = meshCanvas.height;
-
-    if (connections && connections.length > 0) {
-        meshCtx.strokeStyle = 'rgba(0, 255, 0, 0.35)';
-        meshCtx.lineWidth = 1;
-        meshCtx.beginPath();
-        for (const [i, j] of connections) {
-            if (i < landmarks.length && j < landmarks.length) {
-                const [x1, y1] = landmarks[i];
-                const [x2, y2] = landmarks[j];
-                meshCtx.moveTo(x1 * w, y1 * h);
-                meshCtx.lineTo(x2 * w, y2 * h);
-            }
-        }
-        meshCtx.stroke();
-    }
-
-    meshCtx.fillStyle = 'rgba(255, 255, 0, 0.8)';
-    for (const [x, y] of landmarks) {
-        meshCtx.beginPath();
-        meshCtx.arc(x * w, y * h, 1.2, 0, 2 * Math.PI);
-        meshCtx.fill();
-    }
-}
-
-function updateChecklist(result) {
-    if (!result.face_detected) {
-        showStatus('⏳ No face detected.', 'info');
-        return;
-    }
-    const items = [
-        ['check-blink', result.blink_detected],
-        ['check-head', result.head_movement_detected],
-        ['check-texture', result.texture_detected],
-    ];
-    items.forEach(([id, passed]) => {
-        const el = document.getElementById(id);
-        if (passed) {
-            el.classList.add('passed');
-            el.querySelector('.icon').textContent = '✓';
-        }
-    });
-}
-
-async function handleRecognition(result) {
-    if (!result.recognition_done || recognitionHandled) return;
-    recognitionHandled = true;
-
-    if (result.recognized && result.user) {
-        const u = result.user;
-        resultDiv.className = 'result success';
-        resultDiv.innerHTML = `
-            ✅ Welcome, ${u.name}!
-            <div class="user-info">
-                Similarity: ${(result.similarity * 100).toFixed(2)}%<br>
-                ${u.employee_id ? 'Employee ID: ' + u.employee_id : ''}
-            </div>
-        `;
-        resultDiv.classList.remove('hidden');
-        showStatus('✅ Recognition successful!', 'success');
-
-        // Close WebSocket after recognition
-        if (ws) ws.close();
-
-        // Record attendance
-        try {
-            const resp = await fetch('http://127.0.0.1:8000/api/v1/attendance/check', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    user_id: u.id,
-                    similarity: result.similarity,
-                    check_type: 'check_in',
-                }),
-            });
-            const data = await resp.json();
-            if (data.success) {
-                const att = data.attendance;
-                resultDiv.innerHTML += `
-                    <div class="user-info" style="margin-top:10px;">
-                        🕐 Check-in recorded at ${new Date(att.timestamp).toLocaleString()}
-                    </div>
-                `;
-                showStatus('✅ Attendance recorded!', 'success');
-            } else {
-                resultDiv.innerHTML += `
-                    <div class="user-info" style="margin-top:10px;">
-                        ⚠️ ${data.message}
-                    </div>
-                `;
-            }
-        } catch (err) {
-            console.error('Attendance error:', err);
-            resultDiv.innerHTML += `
-                <div class="user-info" style="margin-top:10px;color:#dc3545;">
-                    ❌ Attendance failed: ${err.message}
-                </div>
-            `;
-        }
+    finished = true;
+    banner.classList.add('hidden');
+    result.classList.remove('hidden');
+    again.classList.remove('hidden');
+    const ok = r.status === 'success';
+    camera.classList.add(ok || r.status === 'duplicate' ? 'ok' : 'bad');
+    if (r.user) {
+      const att = r.attendance;
+      const icon = ok ? '✅' : 'ℹ️';
+      result.innerHTML = `
+        <div class="big">${icon}</div>
+        <h3>${FT.esc(r.user.name)}</h3>
+        <div class="muted">${FT.esc(r.user.employee_id || '')}</div>
+        <p>${FT.esc(r.message)}</p>
+        <div class="muted">${att ? FT.esc(FT.time(att.timestamp)) : ''} · match ${(r.similarity * 100).toFixed(1)}%</div>`;
     } else {
-        resultDiv.className = 'result error';
-        resultDiv.innerHTML = `
-            ❌ Unknown face
-            <div class="user-info">
-                Best similarity: ${(result.similarity * 100).toFixed(2)}%
-            </div>
-        `;
-        resultDiv.classList.remove('hidden');
-        showStatus('❌ Face not recognized. Please sign up first.', 'error');
+      const icon = r.status === 'pending' ? '⏳' : '⚠️';
+      result.innerHTML = `<div class="big">${icon}</div><p>${FT.esc(r.message)}</p>`;
     }
-}
+  }
 
-function showStatus(message, type) {
-    statusDiv.textContent = message;
-    statusDiv.className = `status ${type}`;
-    statusDiv.classList.remove('hidden');
-}
+  async function begin() {
+    reset();
+    $('start').disabled = true;
+    $('stop').disabled = false;
+    try {
+      await client.startCamera();
+      $('placeholder').classList.add('hidden');
+      client.path = `/ws/recognize?check_type=${checkType}`;
+      client.connect();
+    } catch (error) {
+      FT.banner(banner, 'err', error.message);
+      $('start').disabled = false;
+      $('stop').disabled = true;
+    }
+  }
 
-startCamera();
+  $('start').addEventListener('click', begin);
+  again.addEventListener('click', begin);
+  $('stop').addEventListener('click', () => {
+    client.stopCamera();
+    reset();
+    $('placeholder').classList.remove('hidden');
+    instruction.classList.add('hidden');
+    $('start').disabled = false;
+    $('stop').disabled = true;
+  });
+  $('mode').addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-type]');
+    if (!button) return;
+    checkType = button.dataset.type;
+    document.querySelectorAll('#mode button').forEach((b) => b.classList.toggle('active', b === button));
+    if (client.ws) begin();  // restart the session with the new action
+  });
+  window.addEventListener('beforeunload', () => client.stopCamera());
+})();

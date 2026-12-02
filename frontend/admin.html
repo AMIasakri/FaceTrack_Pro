@@ -1,202 +1,90 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>FaceTrack Pro - Admin</title>
-    <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-
-        body {
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background: #f0f2f5;
-            min-height: 100vh;
-            padding: 30px;
-        }
-
-        .header {
-            max-width: 1200px;
-            margin: 0 auto 30px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-
-        .header h1 { color: #1a1a2e; font-size: 28px; }
-        .header .subtitle { color: #666; font-size: 14px; margin-top: 5px; }
-
-        .stats-grid {
-            max-width: 1200px;
-            margin: 0 auto 30px;
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 20px;
-        }
-
-        .stat-card {
-            background: white;
-            border-radius: 16px;
-            padding: 25px;
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
-            border-left: 4px solid #667eea;
-        }
-
-        .stat-card .label {
-            color: #666;
-            font-size: 13px;
-            text-transform: uppercase;
-            letter-spacing: 1px;
-            margin-bottom: 10px;
-        }
-
-        .stat-card .value {
-            font-size: 36px;
-            font-weight: 700;
-            color: #1a1a2e;
-        }
-
-        .stat-card.green { border-left-color: #4caf50; }
-        .stat-card.orange { border-left-color: #ff9800; }
-
-        .section {
-            max-width: 1200px;
-            margin: 0 auto 30px;
-            background: white;
-            border-radius: 16px;
-            padding: 25px;
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
-        }
-
-        .section h2 {
-            color: #1a1a2e;
-            font-size: 18px;
-            margin-bottom: 20px;
-            padding-bottom: 15px;
-            border-bottom: 2px solid #f0f2f5;
-        }
-
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            font-size: 14px;
-        }
-
-        th {
-            text-align: left;
-            padding: 12px;
-            background: #f8f9fa;
-            color: #666;
-            font-weight: 600;
-            font-size: 12px;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-        }
-
-        td {
-            padding: 12px;
-            border-bottom: 1px solid #f0f2f5;
-            color: #333;
-        }
-
-        tr:hover { background: #f8f9fa; }
-
-        .badge {
-            display: inline-block;
-            padding: 4px 10px;
-            border-radius: 12px;
-            font-size: 11px;
-            font-weight: 600;
-        }
-
-        .badge.check-in { background: #d4edda; color: #155724; }
-        .badge.check-out { background: #fff3cd; color: #856404; }
-        .badge.active { background: #d4edda; color: #155724; }
-        .badge.inactive { background: #f8d7da; color: #721c24; }
-
-        .loading {
-            text-align: center;
-            padding: 40px;
-            color: #666;
-        }
-
-        .refresh-btn {
-            padding: 10px 20px;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            border: none;
-            border-radius: 8px;
-            cursor: pointer;
-            font-weight: 600;
-            font-size: 14px;
-            transition: transform 0.2s;
-        }
-
-        .refresh-btn:hover { transform: translateY(-2px); }
-
-        .tabs {
-            display: flex;
-            gap: 10px;
-            margin-bottom: 20px;
-        }
-
-        .tab {
-            padding: 10px 20px;
-            border: none;
-            background: #e9ecef;
-            border-radius: 8px;
-            cursor: pointer;
-            font-weight: 600;
-            color: #666;
-            transition: all 0.2s;
-        }
-
-        .tab.active {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-        }
-    </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin - FaceTrack Pro</title>
+  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-    <div class="header">
-        <div>
-            <h1>📊 FaceTrack Pro - Admin Dashboard</h1>
-            <p class="subtitle">Attendance management system</p>
+  <header class="topbar"><div class="container">
+    <a class="brand" href="index.html">Face<span>Track</span> Pro</a>
+    <nav class="nav">
+      <a href="login.html">Check in / out</a><a href="signup.html">Register</a><a class="active" href="admin.html">Admin</a>
+    </nav>
+  </div></header>
+
+  <main class="container">
+    <!-- Login -->
+    <section class="card login-box" id="loginView">
+      <h2>Admin sign in</h2>
+      <form id="loginForm">
+        <label for="loginEmail">E-mail</label>
+        <input type="email" id="loginEmail" required autocomplete="username">
+        <label for="loginPassword">Password</label>
+        <input type="password" id="loginPassword" required autocomplete="current-password">
+        <button class="btn primary block mt" type="submit">Sign in</button>
+      </form>
+      <div class="banner err hidden" id="loginError"></div>
+    </section>
+
+    <!-- Dashboard -->
+    <div id="appView" class="hidden">
+      <div class="toolbar">
+        <h1 class="page-title">Admin panel</h1>
+        <div><span class="muted" id="who"></span> <button class="btn small" id="logout" type="button">Sign out</button></div>
+      </div>
+      <div class="tabs" id="tabs">
+        <button type="button" data-tab="overview" class="active">Overview</button>
+        <button type="button" data-tab="attendance">Attendance</button>
+        <button type="button" data-tab="users">Users <span class="badge pending hidden" id="pendingBadge"></span></button>
+      </div>
+
+      <!-- Overview -->
+      <section id="tab-overview">
+        <div class="grid three" id="stats">
+          <div class="card stat"><div class="value" id="sActive">-</div><div class="label">Active users</div></div>
+          <div class="card stat"><div class="value" id="sPending">-</div><div class="label">Pending approval</div></div>
+          <div class="card stat"><div class="value" id="sPresent">-</div><div class="label">Present today</div></div>
+          <div class="card stat"><div class="value" id="sToday">-</div><div class="label">Records today</div></div>
+          <div class="card stat"><div class="value" id="sWeek">-</div><div class="label">Records (7 days)</div></div>
         </div>
-        <button class="refresh-btn" onclick="loadData()">🔄 Refresh</button>
+        <div class="card mt"><h2>Last 7 days</h2><div class="chart" id="chart"></div></div>
+        <div class="card mt"><h2>Latest activity</h2><div class="table-wrap" id="recent"></div></div>
+      </section>
+
+      <!-- Attendance -->
+      <section id="tab-attendance" class="hidden">
+        <div class="card">
+          <div class="row">
+            <div><label for="fFrom">From</label><input type="date" id="fFrom"></div>
+            <div><label for="fTo">To</label><input type="date" id="fTo"></div>
+            <div><label for="fType">Type</label>
+              <select id="fType"><option value="">All</option><option value="check_in">Check in</option><option value="check_out">Check out</option></select></div>
+            <button class="btn" id="fApply" type="button">Filter</button>
+            <button class="btn" id="fExport" type="button">⬇ Export CSV</button>
+          </div>
+          <div class="table-wrap mt" id="attTable"></div>
+          <div class="pager" id="attPager"></div>
+        </div>
+      </section>
+
+      <!-- Users -->
+      <section id="tab-users" class="hidden">
+        <div class="card">
+          <div class="row">
+            <div><label for="uSearch">Search</label><input type="text" id="uSearch" placeholder="Name, e-mail or employee ID"></div>
+            <div><label for="uStatus">Status</label>
+              <select id="uStatus"><option value="all">All</option><option value="active">Active</option><option value="inactive">Pending / disabled</option></select></div>
+            <button class="btn" id="uApply" type="button">Search</button>
+          </div>
+          <div class="table-wrap mt" id="userTable"></div>
+          <div class="pager" id="userPager"></div>
+        </div>
+      </section>
     </div>
-
-    <div class="stats-grid">
-        <div class="stat-card">
-            <div class="label">Total Users</div>
-            <div class="value" id="stat-users">-</div>
-        </div>
-        <div class="stat-card green">
-            <div class="label">Today's Check-ins</div>
-            <div class="value" id="stat-today">-</div>
-        </div>
-        <div class="stat-card orange">
-            <div class="label">This Week</div>
-            <div class="value" id="stat-week">-</div>
-        </div>
-    </div>
-
-    <div class="section">
-        <div class="tabs">
-            <button class="tab active" onclick="showTab('attendance')">📋 Attendance</button>
-            <button class="tab" onclick="showTab('users')">👥 Users</button>
-        </div>
-
-        <div id="tab-attendance">
-            <h2>Recent Attendance</h2>
-            <div id="attendance-table" class="loading">Loading...</div>
-        </div>
-
-        <div id="tab-users" style="display: none;">
-            <h2>All Users</h2>
-            <div id="users-table" class="loading">Loading...</div>
-        </div>
-    </div>
-
-    <script src="admin.js"></script>
+  </main>
+  <script src="common.js"></script>
+  <script src="admin.js"></script>
 </body>
 </html>

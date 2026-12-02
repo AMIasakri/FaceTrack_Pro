@@ -1,219 +1,90 @@
-// FaceTrack Pro - Signup with Real Liveness (WebSocket + Mesh)
+/* FaceTrack Pro - registration page: liveness first, then profile details */
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const camera = $('camera'), instruction = $('instruction'), verifyBanner = $('verifyBanner');
+  const banner = $('banner'), checklist = $('checklist'), form = $('form');
+  let token = null;
+  let verified = false;
 
-const video = document.getElementById('video');
-const canvas = document.getElementById('canvas');
-const meshCanvas = document.getElementById('mesh-canvas');
-const meshCtx = meshCanvas.getContext('2d');
-const submitBtn = document.getElementById('submit-btn');
-const statusDiv = document.getElementById('status');
+  const client = new LivenessClient({
+    video: $('video'),
+    overlay: $('overlay'),
+    path: '/ws/liveness',
+    onState(state) {
+      instruction.classList.remove('hidden');
+      instruction.textContent = state.instruction;
+      renderChecklist(checklist, state);
+    },
+    onResult(result) {
+      if (result.status === 'retry') {
+        FT.banner(verifyBanner, 'warn', result.message + ' A new challenge was started.');
+        return;
+      }
+      if (result.status === 'passed') {
+        verified = true;
+        token = result.token;
+        camera.classList.add('ok');
+        FT.banner(verifyBanner, 'ok', result.message);
+        setFormEnabled(true);
+        client.stopCamera();
+        instruction.classList.add('hidden');
+        $('name').focus();
+      } else {
+        camera.classList.add('bad');
+        FT.banner(verifyBanner, 'err', result.message);
+        $('start').disabled = false;
+      }
+    },
+    onError(message) { FT.banner(verifyBanner, 'err', message); },
+    onClose() { if (!verified) { instruction.classList.add('hidden'); $('start').disabled = false; } },
+  });
 
-let livenessPassed = false;
-let ws = null;
-let frameInterval = null;
+  function setFormEnabled(enabled) {
+    ['name', 'email', 'employee', 'submit'].forEach((id) => { $(id).disabled = !enabled; });
+  }
 
-// === Start webcam ===
-async function startCamera() {
+  $('start').addEventListener('click', async () => {
+    verified = false; token = null;
+    setFormEnabled(false);
+    camera.classList.remove('ok', 'bad');
+    verifyBanner.classList.add('hidden');
+    $('start').disabled = true;
     try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-            video: { width: 640, height: 480 }
-        });
-        video.srcObject = stream;
-        showStatus('📷 Camera ready. Connecting to liveness server...', 'info');
-        connectWebSocket();
-    } catch (err) {
-        showStatus('❌ Could not access camera: ' + err.message, 'error');
+      await client.startCamera();
+      $('placeholder').classList.add('hidden');
+      client.connect();
+    } catch (error) {
+      FT.banner(verifyBanner, 'err', error.message);
+      $('start').disabled = false;
     }
-}
+  });
 
-// === Connect WebSocket ===
-function connectWebSocket() {
-    ws = new WebSocket('ws://127.0.0.1:8000/ws/liveness');
-
-    ws.onopen = () => {
-        showStatus('✅ Connected. Complete the liveness checklist.', 'success');
-        startSendingFrames();
-    };
-
-    ws.onmessage = (event) => {
-        const result = JSON.parse(event.data);
-        updateChecklist(result);
-        drawMesh(result.landmarks, result.connections);
-    };
-
-    ws.onerror = () => {
-        showStatus('❌ WebSocket error. Is the server running?', 'error');
-    };
-
-    ws.onclose = () => {
-        if (frameInterval) clearInterval(frameInterval);
-    };
-}
-
-// === Send frames every 200ms (5 FPS) ===
-function startSendingFrames() {
-    frameInterval = setInterval(() => {
-        if (ws && ws.readyState === WebSocket.OPEN && video.videoWidth > 0) {
-            sendFrame();
-        }
-    }, 200);
-}
-
-function sendFrame() {
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(video, 0, 0);
-
-    const frameData = canvas.toDataURL('image/jpeg', 0.7);
-    ws.send(JSON.stringify({ frame: frameData }));
-}
-
-// === Draw face mesh ===
-function drawMesh(landmarks, connections) {
-    if (!landmarks || landmarks.length === 0) {
-        meshCtx.clearRect(0, 0, meshCanvas.width, meshCanvas.height);
-        return;
-    }
-
-    // Set canvas size to match video
-    if (meshCanvas.width !== video.videoWidth || meshCanvas.height !== video.videoHeight) {
-        meshCanvas.width = video.videoWidth;
-        meshCanvas.height = video.videoHeight;
-    }
-
-    meshCtx.clearRect(0, 0, meshCanvas.width, meshCanvas.height);
-
-    const w = meshCanvas.width;
-    const h = meshCanvas.height;
-
-    // Draw connections (tesselation lines)
-    if (connections && connections.length > 0) {
-        meshCtx.strokeStyle = 'rgba(0, 255, 0, 0.35)';
-        meshCtx.lineWidth = 1;
-        meshCtx.beginPath();
-        for (const [i, j] of connections) {
-            if (i < landmarks.length && j < landmarks.length) {
-                const [x1, y1] = landmarks[i];
-                const [x2, y2] = landmarks[j];
-                meshCtx.moveTo(x1 * w, y1 * h);
-                meshCtx.lineTo(x2 * w, y2 * h);
-            }
-        }
-        meshCtx.stroke();
-    }
-
-    // Draw landmarks (dots)
-    meshCtx.fillStyle = 'rgba(255, 255, 0, 0.8)';
-    for (const [x, y] of landmarks) {
-        meshCtx.beginPath();
-        meshCtx.arc(x * w, y * h, 1.2, 0, 2 * Math.PI);
-        meshCtx.fill();
-    }
-}
-
-// === Update checklist ===
-function updateChecklist(result) {
-    if (!result.face_detected) {
-        showStatus('⏳ No face detected. Please look at the camera.', 'info');
-        return;
-    }
-
-    const items = [
-        ['check-blink', result.blink_detected],
-        ['check-head', result.head_movement_detected],
-        ['check-texture', result.texture_detected],
-    ];
-
-    items.forEach(([id, passed]) => {
-        const el = document.getElementById(id);
-        if (passed) {
-            el.classList.add('passed');
-            el.querySelector('.icon').textContent = '✓';
-        }
-    });
-
-    if (result.all_passed && !livenessPassed) {
-        livenessPassed = true;
-        submitBtn.disabled = false;
-        showStatus('✅ Liveness verified! You can now sign up.', 'success');
-    } else if (!livenessPassed) {
-        showStatus(
-            `⏳ Liveness: Blink=${result.blink_detected ? '✓' : '○'} ` +
-            `Head=${result.head_movement_detected ? '✓' : '○'} ` +
-            `Texture=${result.texture_detected ? '✓' : '○'}`,
-            'info'
-        );
-    }
-}
-
-// === Capture image for signup ===
-function captureImage() {
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(video, 0, 0);
-
-    return new Promise((resolve) => {
-        canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.95);
-    });
-}
-
-// === Submit signup ===
-submitBtn.addEventListener('click', async () => {
-    const name = document.getElementById('name').value.trim();
-    const email = document.getElementById('email').value.trim();
-    const employeeId = document.getElementById('employee_id').value.trim();
-
-    if (!name) {
-        showStatus('❌ Name is required', 'error');
-        return;
-    }
-
-    if (!livenessPassed) {
-        showStatus('❌ Please complete liveness checklist first', 'error');
-        return;
-    }
-
-    submitBtn.disabled = true;
-    submitBtn.textContent = 'Processing...';
-    showStatus('📤 Uploading...', 'info');
-
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!token) return;
+    $('submit').disabled = true;
     try {
-        const blob = await captureImage();
-
-        const formData = new FormData();
-        formData.append('name', name);
-        if (email) formData.append('email', email);
-        if (employeeId) formData.append('employee_id', employeeId);
-        formData.append('image', blob, 'face.jpg');
-
-        const response = await fetch('http://127.0.0.1:8000/api/v1/signup', {
-            method: 'POST',
-            body: formData,
-        });
-
-        const data = await response.json();
-
-        if (response.ok && data.success) {
-            showStatus(`✅ ${data.message}`, 'success');
-            submitBtn.textContent = 'Signup Complete!';
-        } else {
-            showStatus(`❌ ${data.detail || 'Signup failed'}`, 'error');
-            submitBtn.disabled = false;
-            submitBtn.textContent = 'Complete Signup';
-        }
-    } catch (err) {
-        showStatus(`❌ Error: ${err.message}`, 'error');
-        submitBtn.disabled = false;
-        submitBtn.textContent = 'Complete Signup';
+      const data = await FT.json('/api/v1/signup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: $('name').value,
+          email: $('email').value.trim() || null,
+          employee_id: $('employee').value.trim() || null,
+          token,
+        }),
+      });
+      FT.banner(banner, 'ok', data.message);
+      setFormEnabled(false);
+      token = null;
+    } catch (error) {
+      FT.banner(banner, 'err', error.message);
+      $('submit').disabled = false;
+      if (error.status === 400 || (error.status === 409 && /face/i.test(error.message))) {
+        setFormEnabled(false);  // token expired / face already registered: verify again
+        $('start').disabled = false;
+      }
     }
-});
-
-function showStatus(message, type) {
-    statusDiv.textContent = message;
-    statusDiv.className = `status ${type}`;
-    statusDiv.style.display = 'block';
-}
-
-// === Init ===
-startCamera();
+  });
+  window.addEventListener('beforeunload', () => client.stopCamera());
+})();

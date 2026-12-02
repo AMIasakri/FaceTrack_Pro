@@ -1,83 +1,68 @@
 """
-FaceTrack Pro - Signup API
-Handles user registration with face embedding.
+FaceTrack Pro - Signup API.
+
+Flow: the browser passes the liveness check over /ws/liveness, receives a one-time token,
+and redeems it here together with the profile data. No image is ever uploaded.
+New users are *pending* (inactive) until an admin approves them.
 """
 
-import numpy as np
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from sqlalchemy.orm import Session
+import logging
 
-from app.core.face_recognition import get_recognizer
-from app.db.database import get_db
+from fastapi import APIRouter, HTTPException
+from sqlalchemy.exc import IntegrityError
+
+from app.api.deps import DbSession
+from app.config import settings
 from app.models.user import User
+from app.schemas import SignupRequest
+from app.services.enrollment import enrollment_store
+from app.services.matching import find_best_match
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["signup"])
 
 
-@router.post("/signup")
-async def signup(
-    name: str = Form(...),
-    email: str | None = Form(None),
-    employee_id: str | None = Form(None),
-    image: UploadFile = File(...),  # noqa: B008
-    db: Session = Depends(get_db),  # noqa: B008
-):
-    """
-    Register a new user with face embedding.
-    """
-    # Read image
-    contents = await image.read()
-    nparr = np.frombuffer(contents, np.uint8)
-
-    import cv2
-
-    img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
-
-    if img is None:
-        raise HTTPException(status_code=400, detail="Invalid image")
-
-    # Extract embedding
-    recognizer = get_recognizer()
-    embedding = recognizer.get_embedding(img)
-
+@router.post("/signup", status_code=201)
+def signup(body: SignupRequest, db: DbSession):
+    """Register a new user from a verified face (token from /ws/liveness)."""
+    embedding = enrollment_store.get(body.token)
     if embedding is None:
-        raise HTTPException(status_code=400, detail="No face detected in image")
+        raise HTTPException(
+            status_code=400, detail="Face verification expired. Please redo the liveness check."
+        )
 
-    # Check if user exists
-    existing = db.query(User).filter(User.name == name).first()
-    if existing:
-        existing.set_embedding(embedding)
-        if email:
-            existing.email = email
-        if employee_id:
-            existing.employee_id = employee_id
-        db.commit()
-        db.refresh(existing)
-        return {
-            "success": True,
-            "message": f"User '{name}' updated",
-            "user": {
-                "id": existing.id,
-                "name": existing.name,
-                "email": existing.email,
-                "employee_id": existing.employee_id,
-            },
-        }
+    existing, _ = find_best_match(
+        db, embedding, settings.FACE_SIMILARITY_THRESHOLD, only_active=False
+    )
+    if existing is not None:
+        raise HTTPException(status_code=409, detail="This face is already registered")
 
-    # Create new user
-    user = User(name=name, email=email, employee_id=employee_id)
+    user = User(
+        name=body.name,
+        email=str(body.email).lower() if body.email else None,
+        employee_id=body.employee_id,
+        is_active=settings.AUTO_APPROVE_SIGNUPS,
+    )
     user.set_embedding(embedding)
     db.add(user)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=409, detail="E-mail or employee ID is already registered"
+        ) from None
     db.refresh(user)
+    enrollment_store.discard(body.token)
+    logger.info("New signup: id=%s active=%s", user.id, user.is_active)
 
     return {
         "success": True,
-        "message": f"User '{name}' registered successfully",
-        "user": {
-            "id": user.id,
-            "name": user.name,
-            "email": user.email,
-            "employee_id": user.employee_id,
-        },
+        "status": "active" if user.is_active else "pending",
+        "message": (
+            "Registration complete."
+            if user.is_active
+            else "Registration received. An administrator must approve your account."
+        ),
+        "user": {"id": user.id, "name": user.name},
     }
