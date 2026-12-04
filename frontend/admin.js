@@ -85,6 +85,27 @@
     }
   }
 
+  function setPasswordVisibility(button, visible) {
+    const input = $(button.dataset.togglePassword);
+    if (!input) return;
+    input.type = visible ? 'text' : 'password';
+    button.textContent = visible ? 'Hide' : 'Show';
+    button.setAttribute('aria-label', `${visible ? 'Hide' : 'Show'} password`);
+    button.setAttribute('aria-pressed', String(visible));
+  }
+
+  document.addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-toggle-password]');
+    if (!button) return;
+    setPasswordVisibility(button, button.getAttribute('aria-pressed') !== 'true');
+  });
+
+  document.addEventListener('reset', (event) => {
+    event.target.querySelectorAll('button[data-toggle-password]').forEach((button) => {
+      setPasswordVisibility(button, false);
+    });
+  });
+
   // -------------------------------------------------------------- login
   $('loginForm').addEventListener('submit', async (event) => {
     event.preventDefault();

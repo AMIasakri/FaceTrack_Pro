@@ -24,7 +24,10 @@
         <label for="loginEmail">E-mail</label>
         <input type="email" id="loginEmail" required autocomplete="username">
         <label for="loginPassword">Password</label>
-        <input type="password" id="loginPassword" required autocomplete="current-password">
+        <div class="password-input">
+          <input type="password" id="loginPassword" required autocomplete="current-password">
+          <button class="btn small" type="button" data-toggle-password="loginPassword" aria-controls="loginPassword" aria-label="Show password" aria-pressed="false">Show</button>
+        </div>
         <button class="btn primary block mt" id="loginSubmit" type="submit">Sign in</button>
       </form>
       <div class="banner hidden" id="loginError" role="status" aria-live="polite"></div>
@@ -100,9 +103,15 @@
           <p class="muted">Use a unique password with at least 12 characters.</p>
           <form id="passwordForm">
             <label for="currentPassword">Current password</label>
-            <input type="password" id="currentPassword" required autocomplete="current-password">
+            <div class="password-input">
+              <input type="password" id="currentPassword" required autocomplete="current-password">
+              <button class="btn small" type="button" data-toggle-password="currentPassword" aria-controls="currentPassword" aria-label="Show password" aria-pressed="false">Show</button>
+            </div>
             <label for="newPassword">New password (at least 12 characters)</label>
-            <input type="password" id="newPassword" minlength="12" required autocomplete="new-password">
+            <div class="password-input">
+              <input type="password" id="newPassword" minlength="12" required autocomplete="new-password">
+              <button class="btn small" type="button" data-toggle-password="newPassword" aria-controls="newPassword" aria-label="Show password" aria-pressed="false">Show</button>
+            </div>
             <button class="btn primary block mt" type="submit">Change password</button>
           </form>
           <div class="banner hidden" id="passwordMessage" role="status"></div>
@@ -116,7 +125,12 @@
           <form id="adminCreateForm" class="row">
             <div><label for="adminName">Name</label><input type="text" id="adminName" required minlength="2" maxlength="100"></div>
             <div><label for="adminEmail">E-mail</label><input type="email" id="adminEmail" required maxlength="255"></div>
-            <div><label for="adminPassword">Temporary password (12+ characters)</label><input type="password" id="adminPassword" required minlength="12" autocomplete="new-password"></div>
+            <div><label for="adminPassword">Temporary password (12+ characters)</label>
+              <div class="password-input">
+                <input type="password" id="adminPassword" required minlength="12" autocomplete="new-password">
+                <button class="btn small" type="button" data-toggle-password="adminPassword" aria-controls="adminPassword" aria-label="Show password" aria-pressed="false">Show</button>
+              </div>
+            </div>
             <div><label for="adminRole">Role</label>
               <select id="adminRole"><option value="hr">HR</option><option value="auditor">Auditor</option><option value="owner">Owner</option></select></div>
             <button class="btn primary" type="submit">Create account</button>

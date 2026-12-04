@@ -71,6 +71,9 @@ input[type=text], input[type=email], input[type=password], input[type=date], sel
   background: var(--bg); color: var(--text); font: inherit;
 }
 input:focus, select:focus { outline: 2px solid var(--primary); outline-offset: 1px; }
+.password-input { display: flex; align-items: center; gap: 8px; }
+.password-input input { flex: 1; min-width: 0; }
+.password-input .btn { flex: 0 0 auto; }
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; }
 .row > * { flex: 1 1 140px; }
 .row .btn { flex: 0 0 auto; }
