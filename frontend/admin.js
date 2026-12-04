@@ -266,6 +266,14 @@
   });
   $('fFrom').addEventListener('change', validDateRange);
   $('fTo').addEventListener('change', validDateRange);
+  $('fClear').addEventListener('click', () => {
+    $('fFrom').value = '';
+    $('fTo').value = '';
+    $('fTo').setCustomValidity('');
+    $('fType').value = '';
+    $('exportMessage').classList.add('hidden');
+    loadAttendance(1);
+  });
 
   $('fExport').addEventListener('click', async () => {
     if (!validDateRange()) return;
