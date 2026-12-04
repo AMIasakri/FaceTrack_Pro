@@ -105,6 +105,7 @@
       setPasswordVisibility(button, false);
     });
     if (event.target.id === 'passwordForm') $('confirmPassword').setCustomValidity('');
+    if (event.target.id === 'adminCreateForm') $('adminPasswordConfirm').setCustomValidity('');
   });
 
   function validatePasswordConfirmation() {
@@ -118,6 +119,18 @@
   }
   $('newPassword').addEventListener('input', validatePasswordConfirmation);
   $('confirmPassword').addEventListener('input', validatePasswordConfirmation);
+
+  function validateAdminPasswordConfirmation() {
+    const password = $('adminPassword').value;
+    const confirmation = $('adminPasswordConfirm');
+    confirmation.setCustomValidity(
+      confirmation.value && confirmation.value !== password
+        ? 'Temporary passwords do not match.'
+        : '',
+    );
+  }
+  $('adminPassword').addEventListener('input', validateAdminPasswordConfirmation);
+  $('adminPasswordConfirm').addEventListener('input', validateAdminPasswordConfirmation);
 
   // -------------------------------------------------------------- login
   $('loginForm').addEventListener('submit', async (event) => {

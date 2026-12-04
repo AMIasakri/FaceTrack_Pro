@@ -139,6 +139,13 @@
                 <button class="btn small" type="button" data-toggle-password="adminPassword" aria-controls="adminPassword" aria-label="Show password" aria-pressed="false">Show</button>
               </div>
             </div>
+            <div><label for="adminPasswordConfirm">Confirm temporary password</label>
+              <div class="password-input">
+                <input type="password" id="adminPasswordConfirm" required minlength="12" autocomplete="new-password" aria-describedby="adminPasswordConfirmHint">
+                <button class="btn small" type="button" data-toggle-password="adminPasswordConfirm" aria-controls="adminPasswordConfirm" aria-label="Show password" aria-pressed="false">Show</button>
+              </div>
+              <p class="status-text" id="adminPasswordConfirmHint">Enter the same temporary password again.</p>
+            </div>
             <div><label for="adminRole">Role</label>
               <select id="adminRole"><option value="hr">HR</option><option value="auditor">Auditor</option><option value="owner">Owner</option></select></div>
             <button class="btn primary" type="submit">Create account</button>
