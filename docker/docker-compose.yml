@@ -2,22 +2,45 @@
 # Needs ../.env with at least ADMIN_PASSWORD and JWT_SECRET_KEY (see .env.example)
 
 services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: facetrack
+      POSTGRES_USER: facetrack
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a URL-safe POSTGRES_PASSWORD in ../.env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U facetrack -d facetrack"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
   facetrack:
     build:
       context: ..
       dockerfile: docker/Dockerfile
     container_name: facetrack-pro
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     env_file:
       - ../.env
     environment:
       DEBUG: "False"
       HOST: 0.0.0.0
+      AUTO_CREATE_SCHEMA: "False"
       USE_GPU: "False"
-      DATABASE_URL: sqlite:////app/data/facetrack.db
+      DATABASE_URL: postgresql+psycopg://facetrack:${POSTGRES_PASSWORD}@db:5432/facetrack
       FACE_MODEL_ROOT: /app/data/models
     volumes:
       # Database, downloaded models and logs survive container re-creation
       - ../data:/app/data
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["sh", "-c", "alembic upgrade head && python -m uvicorn app.main:app --host 0.0.0.0 --port 8000"]
     restart: unless-stopped
+
+volumes:
+  postgres_data:

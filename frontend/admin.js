@@ -2,7 +2,7 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const PAGE_SIZE = 15;
-  const state = { att: 1, users: 1, userMap: new Map() };
+  const state = { att: 1, users: 1, userMap: new Map(), admin: null };
   let token = sessionStorage.getItem('ft_token');
 
   // ---------------------------------------------------------------- API
@@ -23,11 +23,32 @@
     $('loginView').classList.remove('hidden');
   }
 
-  function showApp(email) {
+  function showApp(admin) {
+    state.admin = admin;
     $('loginView').classList.add('hidden');
     $('appView').classList.remove('hidden');
-    $('who').textContent = email;
-    loadOverview();
+    $('who').textContent = `${admin.display_name} · ${admin.role}`;
+    const firstTab = admin.must_change_password ? 'account' : 'overview';
+    document.querySelectorAll('#tabs button[data-tab]').forEach((button) => {
+      const name = button.dataset.tab;
+      button.classList.toggle(
+        'hidden',
+        (name === 'management' && admin.role !== 'owner')
+          || (admin.must_change_password && name !== 'account'),
+      );
+      button.classList.toggle('active', name === firstTab);
+    });
+    ['overview', 'attendance', 'users', 'account', 'management'].forEach((name) =>
+      $('tab-' + name).classList.toggle('hidden', name !== firstTab));
+    if (admin.must_change_password) {
+      FT.banner(
+        $('passwordMessage'),
+        'warn',
+        'Change your temporary password before using the administration panel.',
+      );
+    } else {
+      loadOverview();
+    }
   }
 
   // -------------------------------------------------------------- login
@@ -43,7 +64,7 @@
       token = data.access_token;
       sessionStorage.setItem('ft_token', token);
       $('loginPassword').value = '';
-      showApp($('loginEmail').value);
+      showApp(data.admin);
     } catch (error) {
       FT.banner($('loginError'), 'err', error.message);
     }
@@ -55,9 +76,14 @@
     const button = event.target.closest('button[data-tab]');
     if (!button) return;
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b === button));
-    ['overview', 'attendance', 'users'].forEach((name) =>
+    ['overview', 'attendance', 'users', 'account', 'management'].forEach((name) =>
       $('tab-' + name).classList.toggle('hidden', name !== button.dataset.tab));
-    ({ overview: loadOverview, attendance: loadAttendance, users: loadUsers })[button.dataset.tab]();
+    ({
+      overview: loadOverview,
+      attendance: loadAttendance,
+      users: loadUsers,
+      management: loadManagement,
+    })[button.dataset.tab]?.();
   });
 
   // ---------------------------------------------------------- rendering
@@ -150,16 +176,18 @@
       state.userMap = new Map(data.users.map((u) => [u.id, u]));
       if (!data.users.length) { $('userTable').innerHTML = '<div class="empty">No users found.</div>'; }
       else {
+        const canManage = state.admin.role !== 'auditor';
+        const canViewPhotos = state.admin.role !== 'auditor';
         const rows = data.users.map((u) => `
-          <tr><td>${u.has_photo ? `<img class="avatar" data-photo="${u.id}" alt="">` : '<span class="avatar">–</span>'}</td>
+          <tr><td>${u.has_photo && canViewPhotos ? `<img class="avatar" data-photo="${u.id}" alt="Registration photo for ${FT.esc(u.name)}">` : '<span class="avatar">–</span>'}</td>
           <td>${FT.esc(u.name)}</td><td>${FT.esc(u.email || '-')}</td>
           <td>${FT.esc(u.employee_id || '-')}</td>
           <td>${u.is_active ? '<span class="badge active">Active</span>' : '<span class="badge pending">Pending / disabled</span>'}</td>
           <td>${FT.esc(FT.time(u.created_at))}</td>
-          <td class="actions">
+          <td class="actions">${canManage ? `
             <button class="btn small" data-act="toggle" data-id="${u.id}" data-active="${u.is_active}">${u.is_active ? 'Disable' : 'Approve'}</button>
             <button class="btn small danger" data-act="delete" data-id="${u.id}" data-name="${FT.esc(u.name)}">Delete</button>
-          </td></tr>`).join('');
+          ` : ''}</td></tr>`).join('');
         $('userTable').innerHTML = `<table><thead><tr><th>Photo</th><th>Name</th><th>E-mail</th><th>Employee ID</th><th>Status</th><th>Registered</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
       }
       pager($('userPager'), data.count, page, loadUsers);
@@ -261,8 +289,118 @@
     } catch (error) { alert(error.message); }
   });
 
+  // ------------------------------------------------------- administration
+  async function loadManagement() {
+    try {
+      const [accounts, audit] = await Promise.all([
+        api('/api/v1/admin/admin-accounts'),
+        api('/api/v1/admin/audit-logs?page_size=50'),
+      ]);
+      $('adminAccounts').innerHTML = accounts.accounts.length
+        ? `<table><thead><tr><th>Name</th><th>E-mail</th><th>Role</th><th>Status</th><th>Last login</th><th></th></tr></thead><tbody>${
+          accounts.accounts.map((account) => `<tr>
+            <td>${FT.esc(account.display_name)}</td><td>${FT.esc(account.email)}</td>
+            <td>${FT.esc(account.role)}</td>
+            <td>${account.is_active ? 'Active' : 'Disabled'}</td>
+            <td>${FT.esc(FT.time(account.last_login_at))}</td>
+            <td class="actions">
+              <select data-admin-role="${account.id}" aria-label="Role for ${FT.esc(account.email)}">
+                ${['owner', 'hr', 'auditor'].map((role) => `<option value="${role}" ${role === account.role ? 'selected' : ''}>${role}</option>`).join('')}
+              </select>
+              <button class="btn small" data-admin-role-save="${account.id}">Save role</button>
+              ${account.id !== state.admin.id ? `<button class="btn small" data-admin-toggle="${account.id}" data-active="${account.is_active}">${account.is_active ? 'Disable' : 'Enable'}</button>` : 'Current account'}
+            </td>
+          </tr>`).join('')
+        }</tbody></table>`
+        : '<div class="empty">No administrator accounts.</div>';
+      $('auditLogs').innerHTML = audit.events.length
+        ? `<table><thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th><th>Details</th></tr></thead><tbody>${
+          audit.events.map((event) => `<tr>
+            <td>${FT.esc(FT.time(event.created_at))}</td><td>${FT.esc(event.actor_email)}</td>
+            <td>${FT.esc(event.action)}</td>
+            <td>${FT.esc(event.target_type)} ${FT.esc(event.target_id || '')}</td>
+            <td>${FT.esc(JSON.stringify(event.details))}</td>
+          </tr>`).join('')
+        }</tbody></table>`
+        : '<div class="empty">No audit events.</div>';
+    } catch (error) {
+      $('adminAccounts').innerHTML = `<div class="empty">${FT.esc(error.message)}</div>`;
+    }
+  }
+
+  $('adminCreateForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    try {
+      await api('/api/v1/admin/admin-accounts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          display_name: $('adminName').value,
+          email: $('adminEmail').value,
+          password: $('adminPassword').value,
+          role: $('adminRole').value,
+        }),
+      });
+      $('adminCreateForm').reset();
+      FT.banner($('adminMessage'), 'ok', 'Administrator account created.');
+      loadManagement();
+    } catch (error) {
+      FT.banner($('adminMessage'), 'err', error.message);
+    }
+  });
+
+  $('adminAccounts').addEventListener('click', async (event) => {
+    const roleButton = event.target.closest('button[data-admin-role-save]');
+    if (roleButton) {
+      const id = roleButton.dataset.adminRoleSave;
+      const role = $('adminAccounts').querySelector(`[data-admin-role="${id}"]`).value;
+      try {
+        await api(`/api/v1/admin/admin-accounts/${id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ role }),
+        });
+        loadManagement();
+      } catch (error) {
+        FT.banner($('adminMessage'), 'err', error.message);
+      }
+      return;
+    }
+    const button = event.target.closest('button[data-admin-toggle]');
+    if (!button) return;
+    try {
+      await api(`/api/v1/admin/admin-accounts/${button.dataset.adminToggle}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_active: button.dataset.active !== 'true' }),
+      });
+      loadManagement();
+    } catch (error) {
+      FT.banner($('adminMessage'), 'err', error.message);
+    }
+  });
+
+  $('passwordForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    try {
+      await api('/api/v1/auth/password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          current_password: $('currentPassword').value,
+          new_password: $('newPassword').value,
+        }),
+      });
+      logout();
+      FT.banner($('loginError'), 'ok', 'Password changed. Sign in again with your new password.');
+      $('passwordForm').reset();
+    } catch (error) {
+      FT.banner($('passwordMessage'), 'err', error.message);
+    }
+  });
+
   // --------------------------------------------------------------- init
   if (token) {
-    api('/api/v1/auth/me').then((me) => showApp(me.email)).catch(() => {});
+    api('/api/v1/auth/me').then(showApp).catch(() => {});
   }
 })();

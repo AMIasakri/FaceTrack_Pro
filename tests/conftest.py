@@ -49,7 +49,7 @@ def clean_db():
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
     shutil.rmtree(_TMP / "faces", ignore_errors=True)
-    login_limiter.reset("testclient")
+    login_limiter.reset_all()
     yield
 
 

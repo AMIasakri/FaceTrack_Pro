@@ -11,13 +11,16 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.responses import FileResponse
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import Session, joinedload
 
-from app.api.deps import DbSession, require_admin
+from app.api.deps import DbSession, HrUser, OwnerUser, StaffUser, require_admin
+from app.core.security import hash_password
 from app.core.time_utils import local_day_bounds, local_today, to_iso, to_local
+from app.models.admin_account import AdminAccount, AuditLog
 from app.models.attendance import Attendance
 from app.models.user import User
-from app.schemas import UserUpdate
+from app.schemas import AdminCreate, AdminUpdate, UserUpdate
+from app.services.admin_accounts import add_audit_event
 from app.services.attendance import CHECK_TYPES, serialize
 from app.services.photos import delete_photo, has_photo, photo_path
 
@@ -39,9 +42,16 @@ def _user_dict(user: User) -> dict:
     }
 
 
+def _audit_actor(db: Session, admin_id: int) -> AdminAccount:
+    actor = db.get(AdminAccount, admin_id)
+    if actor is None:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return actor
+
+
 # ------------------------------------------------------------------- stats
 @router.get("/stats")
-def get_stats(db: DbSession):
+def get_stats(db: DbSession, _admin: StaffUser):
     """Dashboard statistics (days are local calendar days in the configured TIMEZONE)."""
     today = local_today()
     today_start, today_end = local_day_bounds(today)
@@ -87,6 +97,7 @@ def get_stats(db: DbSession):
 @router.get("/users")
 def list_users(
     db: DbSession,
+    _admin: StaffUser,
     status: Annotated[str, Query(pattern="^(all|active|inactive)$")] = "all",
     q: Annotated[str | None, Query(max_length=100)] = None,
     page: PageParam = 1,
@@ -127,7 +138,7 @@ def _get_user(db, user_id: int) -> User:
 
 
 @router.patch("/users/{user_id}")
-def update_user(user_id: int, body: UserUpdate, db: DbSession):
+def update_user(user_id: int, body: UserUpdate, db: DbSession, admin: HrUser):
     """Approve / deactivate a user or edit name, e-mail and employee ID."""
     user = _get_user(db, user_id)
     for field, value in body.model_dump(exclude_unset=True).items():
@@ -136,6 +147,14 @@ def update_user(user_id: int, body: UserUpdate, db: DbSession):
         if field == "name" and value is None:
             continue
         setattr(user, field, value)
+    add_audit_event(
+        db,
+        _audit_actor(db, admin.id),
+        "user.updated",
+        "user",
+        user.id,
+        {"fields": sorted(body.model_dump(exclude_unset=True))},
+    )
     try:
         db.commit()
     except IntegrityError:
@@ -148,29 +167,53 @@ def update_user(user_id: int, body: UserUpdate, db: DbSession):
 
 
 @router.delete("/users/{user_id}", status_code=204)
-def delete_user(user_id: int, db: DbSession):
+def delete_user(user_id: int, db: DbSession, admin: HrUser):
     """Permanently delete a user, their face embedding and their attendance history."""
-    db.delete(_get_user(db, user_id))
+    user = _get_user(db, user_id)
+    add_audit_event(
+        db,
+        _audit_actor(db, admin.id),
+        "user.deleted",
+        "user",
+        user.id,
+    )
+    db.delete(user)
     db.commit()
     delete_photo(user_id)
     return Response(status_code=204)
 
 
 @router.get("/users/{user_id}/photo")
-def get_user_photo(user_id: int, db: DbSession):
+def get_user_photo(user_id: int, db: DbSession, _admin: HrUser):
     """The photo the user registered with (admin only, never cached)."""
     _get_user(db, user_id)
     path = photo_path(user_id)
     if not path.is_file():
         raise HTTPException(status_code=404, detail="No photo stored for this user")
+    add_audit_event(
+        db,
+        _audit_actor(db, _admin.id),
+        "user.photo_viewed",
+        "user",
+        user_id,
+    )
+    db.commit()
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 @router.delete("/users/{user_id}/photo", status_code=204)
-def delete_user_photo(user_id: int, db: DbSession):
+def delete_user_photo(user_id: int, db: DbSession, admin: HrUser):
     """Remove only the photo (the face embedding and the account stay)."""
     _get_user(db, user_id)
     delete_photo(user_id)
+    add_audit_event(
+        db,
+        _audit_actor(db, admin.id),
+        "user.photo_deleted",
+        "user",
+        user_id,
+    )
+    db.commit()
     return Response(status_code=204)
 
 
@@ -195,6 +238,7 @@ def _attendance_query(
 @router.get("/attendance")
 def list_attendance(
     db: DbSession,
+    _admin: StaffUser,
     date_from: date | None = None,
     date_to: date | None = None,
     user_id: int | None = None,
@@ -227,6 +271,7 @@ def _csv_safe(value: object) -> str:
 @router.get("/attendance/export.csv")
 def export_attendance(
     db: DbSession,
+    _admin: StaffUser,
     date_from: date | None = None,
     date_to: date | None = None,
     user_id: int | None = None,
@@ -235,6 +280,20 @@ def export_attendance(
     """Download the filtered attendance records as CSV (times in the configured TIMEZONE)."""
     stmt = _attendance_query(date_from, date_to, user_id, check_type)
     rows = db.scalars(stmt.order_by(Attendance.timestamp.desc()).limit(50_000)).all()
+    add_audit_event(
+        db,
+        _audit_actor(db, _admin.id),
+        "attendance.exported",
+        "attendance",
+        details={
+            "date_from": date_from.isoformat() if date_from else None,
+            "date_to": date_to.isoformat() if date_to else None,
+            "user_id": user_id,
+            "check_type": check_type,
+            "row_count": len(rows),
+        },
+    )
+    db.commit()
 
     buffer = io.StringIO()
     writer = csv.writer(buffer)
@@ -258,10 +317,150 @@ def export_attendance(
 
 
 @router.delete("/attendance/{record_id}", status_code=204)
-def delete_attendance(record_id: int, db: DbSession):
+def delete_attendance(record_id: int, db: DbSession, admin: HrUser):
     record = db.get(Attendance, record_id)
     if record is None:
         raise HTTPException(status_code=404, detail="Record not found")
+    add_audit_event(
+        db,
+        _audit_actor(db, admin.id),
+        "attendance.deleted",
+        "attendance",
+        record_id,
+    )
     db.delete(record)
     db.commit()
     return Response(status_code=204)
+
+
+def _admin_account_dict(account: AdminAccount) -> dict:
+    return {
+        "id": account.id,
+        "email": account.email,
+        "display_name": account.display_name,
+        "role": account.role,
+        "is_active": account.is_active,
+        "must_change_password": account.must_change_password,
+        "created_at": to_iso(account.created_at),
+        "last_login_at": to_iso(account.last_login_at),
+    }
+
+
+@router.get("/admin-accounts")
+def list_admin_accounts(db: DbSession, _admin: OwnerUser):
+    accounts = db.scalars(select(AdminAccount).order_by(AdminAccount.id)).all()
+    return {"accounts": [_admin_account_dict(account) for account in accounts]}
+
+
+@router.post("/admin-accounts", status_code=201)
+def create_admin_account(body: AdminCreate, db: DbSession, admin: OwnerUser):
+    account = AdminAccount(
+        email=str(body.email).strip().lower(),
+        display_name=body.display_name,
+        password_hash=hash_password(body.password),
+        role=body.role,
+        is_active=True,
+        must_change_password=True,
+    )
+    db.add(account)
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=409, detail="An admin with this e-mail already exists"
+        ) from None
+    add_audit_event(
+        db,
+        _audit_actor(db, admin.id),
+        "admin_account.created",
+        "admin_account",
+        account.id,
+        {"role": account.role},
+    )
+    db.commit()
+    db.refresh(account)
+    return _admin_account_dict(account)
+
+
+@router.patch("/admin-accounts/{account_id}")
+def update_admin_account(account_id: int, body: AdminUpdate, db: DbSession, admin: OwnerUser):
+    account = db.get(AdminAccount, account_id)
+    if account is None:
+        raise HTTPException(status_code=404, detail="Admin account not found")
+
+    requested_changes = body.model_dump(exclude_unset=True, exclude_none=True)
+    changes = {
+        field: value
+        for field, value in requested_changes.items()
+        if getattr(account, field) != value
+    }
+    if not changes:
+        return _admin_account_dict(account)
+    if account.id == admin.id and changes.get("is_active") is False:
+        raise HTTPException(status_code=409, detail="You cannot disable your own account")
+
+    becomes_inactive_owner = account.role == "owner" and (
+        changes.get("role", account.role) != "owner" or changes.get("is_active") is False
+    )
+    if becomes_inactive_owner:
+        active_owners = (
+            db.scalar(
+                select(func.count(AdminAccount.id)).where(
+                    AdminAccount.role == "owner", AdminAccount.is_active.is_(True)
+                )
+            )
+            or 0
+        )
+        if active_owners <= 1:
+            raise HTTPException(status_code=409, detail="At least one active Owner is required")
+
+    for field, value in changes.items():
+        setattr(account, field, value)
+    if "role" in changes or "is_active" in changes:
+        account.token_version += 1
+    actor = _audit_actor(db, admin.id)
+    add_audit_event(
+        db,
+        actor,
+        "admin_account.updated",
+        "admin_account",
+        account.id,
+        {"fields": sorted(changes)},
+    )
+    db.commit()
+    db.refresh(account)
+    return _admin_account_dict(account)
+
+
+@router.get("/audit-logs")
+def list_audit_logs(
+    db: DbSession,
+    _admin: OwnerUser,
+    page: PageParam = 1,
+    page_size: PageSizeParam = 50,
+):
+    total = db.scalar(select(func.count(AuditLog.id))) or 0
+    rows = db.scalars(
+        select(AuditLog)
+        .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+    return {
+        "count": total,
+        "page": page,
+        "page_size": page_size,
+        "events": [
+            {
+                "id": row.id,
+                "actor_email": row.actor_email,
+                "action": row.action,
+                "target_type": row.target_type,
+                "target_id": row.target_id,
+                "details": row.details,
+                "created_at": to_iso(row.created_at),
+            }
+            for row in rows
+        ],
+    }

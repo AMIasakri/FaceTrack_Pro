@@ -54,6 +54,18 @@ class EnrollmentStore:
             pending = self._items.get(token)
             return None if pending is None else pending.embedding
 
+    def claim(self, token: str) -> _Pending | None:
+        """Atomically remove a token so only one signup request can redeem it."""
+        with self._lock:
+            self._purge(time.monotonic())
+            return self._items.pop(token, None)
+
+    def restore(self, token: str, pending: _Pending) -> None:
+        """Restore a claimed token when the signup transaction did not complete."""
+        with self._lock:
+            if pending.expires_at > time.monotonic() and len(self._items) < MAX_PENDING:
+                self._items.setdefault(token, pending)
+
     def get_photo(self, token: str) -> bytes | None:
         with self._lock:
             self._purge(time.monotonic())

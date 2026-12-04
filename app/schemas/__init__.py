@@ -3,6 +3,7 @@ FaceTrack Pro - Pydantic request schemas.
 """
 
 import re
+from typing import Literal
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
@@ -30,6 +31,31 @@ def _clean_employee_id(value: str | None) -> str | None:
 class LoginRequest(BaseModel):
     email: str = Field(min_length=3, max_length=255)
     password: str = Field(min_length=1, max_length=256)
+
+
+class AdminCreate(BaseModel):
+    email: EmailStr
+    display_name: str
+    password: str = Field(min_length=12, max_length=256)
+    role: Literal["owner", "hr", "auditor"]
+
+    _display_name = field_validator("display_name")(_clean_name)
+
+
+class AdminUpdate(BaseModel):
+    display_name: str | None = None
+    role: Literal["owner", "hr", "auditor"] | None = None
+    is_active: bool | None = None
+
+    @field_validator("display_name")
+    @classmethod
+    def _display_name(cls, value):
+        return None if value is None else _clean_name(value)
+
+
+class PasswordChange(BaseModel):
+    current_password: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=12, max_length=256)
 
 
 class SignupRequest(BaseModel):

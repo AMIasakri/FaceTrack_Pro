@@ -35,6 +35,8 @@ WORKDIR /app
 COPY app/ ./app/
 COPY frontend/ ./frontend/
 COPY scripts/ ./scripts/
+COPY alembic.ini ./
+COPY migrations/ ./migrations/
 
 # data/ is a volume (database, models, logs) - it is NOT copied into the image
 RUN mkdir -p data/faces data/models data/logs && chown -R app:app /app

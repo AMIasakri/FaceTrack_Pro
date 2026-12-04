@@ -6,8 +6,7 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![InsightFace](https://img.shields.io/badge/InsightFace-0.7.3-orange)](https://github.com/deepinsight/insightface)
 [![MediaPipe](https://img.shields.io/badge/MediaPipe-0.10.14-4285F4?logo=google&logoColor=white)](https://mediapipe.dev/)
-[![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-90%20passed-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/Tests-97%20passed-brightgreen)](tests/)
 
 ---
 
@@ -18,7 +17,7 @@ security happens **on the server**: liveness, recognition and the attendance rec
 
 - 🎯 **Face recognition** — InsightFace (ArcFace, 512-dim embeddings used for matching)
 - 🛡️ **Liveness challenge** — blink + a *random* head-turn direction + face sharpness, per connection
-- 🔐 **Admin panel** — JWT login, dashboard, attendance history, user approval, CSV export
+- 🔐 **Admin panel** — individual Owner / HR / Auditor accounts, role checks, audit history
 - 🖼️ **Registration photo** — admins can see the photo a user registered with (optional, deletable)
 - 🧑‍💼 **Safe registration** — liveness → one-time server token → *pending* account → admin approves
 - 🐳 **Docker ready**, ✅ **90 automated tests**
@@ -42,7 +41,7 @@ venv\Scripts\activate            # Windows
 pip install -r requirements.txt  # (use requirements-dev.txt to also get pytest/ruff/black/mypy)
 
 copy .env.example .env           # Windows   (Linux/macOS: cp .env.example .env)
-# edit .env: set ADMIN_PASSWORD (min 8 chars) and TIMEZONE
+# edit .env: set ADMIN_PASSWORD (min 12 chars) and TIMEZONE
 
 python -m uvicorn app.main:app --reload
 ```
@@ -74,18 +73,37 @@ The browser only allows camera access on `http://localhost` / `127.0.0.1` or ove
 
 ## ⚙️ Configuration (`.env`)
 
-See [`.env.example`](.env.example) for every option. The important ones:
+See [`.env.example`](.env.example) for every option. The bootstrap `ADMIN_EMAIL` and
+`ADMIN_PASSWORD` create the first Owner once; after that, administrators are managed in the panel.
+Use a unique password of at least 12 characters.
 
 | Variable | Purpose |
 |---|---|
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Admin login. Empty password = login disabled |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | First Owner bootstrap credentials; not used for later admin logins |
 | `JWT_SECRET_KEY` | Token signing key. Empty = random per start |
+| `DATABASE_URL`, `AUTO_CREATE_SCHEMA` | SQLite for local development; production Compose uses PostgreSQL and Alembic |
 | `TIMEZONE` | IANA zone for "today", daily stats, CSV (data is stored in UTC) |
 | `AUTO_APPROVE_SIGNUPS` | `True` skips admin approval |
 | `STORE_FACE_PHOTOS` | `False` = keep only the embedding, no photo is stored |
 | `FACE_SIMILARITY_THRESHOLD` | Match strictness (default 0.5) |
 | `LIVENESS_TEXTURE_MIN`, `LIVENESS_TURN_THRESHOLD` | Tune if your webcam fails the checklist |
-| `DEBUG` | `False` in production: hides `/docs` and **refuses to start** with weak secrets |
+| `DEBUG` | `False` in production: hides `/docs` and refuses weak secrets |
+
+### Administrator roles
+
+| Role | Access |
+|---|---|
+| Owner | All HR and reporting actions, manage administrator accounts, inspect audit history |
+| HR | Approve/manage users, view and export attendance, manage registration photos |
+| Auditor | Read-only dashboard, users, attendance and reports; no profile-photo access |
+
+Each administrator has an individual password. New administrators are created by an Owner and can
+change their password from **My account**. Disabling an account takes effect immediately, and
+changing its password invalidates existing tokens.
+
+To recover an Owner account from a trusted machine, run
+`python scripts/reset_admin_password.py owner@company.example` after configuring the production
+`DATABASE_URL`; the command prompts for a new password and revokes existing sessions.
 
 ## 🔌 API (admin endpoints need `Authorization: Bearer <token>`)
 
@@ -100,13 +118,17 @@ See [`.env.example`](.env.example) for every option. The important ones:
 | GET | `/api/v1/admin/attendance/export.csv` | CSV export |
 | GET / DELETE | `/api/v1/admin/users/{id}/photo` | View / delete the registration photo (admin only) |
 | DELETE | `/api/v1/admin/attendance/{id}` | Delete a record |
+| GET / POST | `/api/v1/admin/admin-accounts` | Owner-only administrator account management |
+| PATCH | `/api/v1/admin/admin-accounts/{id}` | Enable, disable or change an administrator role |
+| GET | `/api/v1/admin/audit-logs` | Owner-only audit history |
+| POST | `/api/v1/auth/password` | Change password; invalidates previous tokens |
 | WS | `/ws/liveness`, `/ws/recognize?check_type=check_in\|check_out` | Camera sessions |
 
 ## 🧪 Tests & code quality
 
 ```bash
 pip install -r requirements-dev.txt
-pytest                      # 90 tests, no camera or model download needed
+pytest                      # no camera or model download needed
 ruff check app tests
 black --check app tests
 mypy app --ignore-missing-imports
@@ -115,22 +137,30 @@ mypy app --ignore-missing-imports
 ## 🐳 Docker
 
 ```bash
-cp .env.example .env        # set ADMIN_PASSWORD and JWT_SECRET_KEY (DEBUG is forced to False)
+cp .env.example .env        # set ADMIN_PASSWORD (12+ chars), JWT_SECRET_KEY and POSTGRES_PASSWORD
+# Generate a URL-safe database password: python -c "import secrets; print(secrets.token_hex(32))"
 cd docker
-docker compose up --build   # http://localhost:8000
+docker compose --env-file ../.env up --build
 ```
 
-`data/` (database, models, logs) is a volume. Browsers need HTTPS for the camera on any
-non-localhost address, so put a reverse proxy (Caddy / nginx) with TLS in front.
+Production Compose uses PostgreSQL, runs Alembic migrations before starting the API, persists
+PostgreSQL and application data in volumes, and binds the API to localhost. Put a TLS reverse proxy
+(Caddy / nginx) in front before connecting kiosks; do not expose the HTTP API directly to a network.
+Local Python development continues to use SQLite.
 
 ## 🛡️ Security notes & limitations
 
-- Run **one** server process: enrollment tokens and the login limiter are in memory.
-- Behind a reverse proxy, the login rate limiter sees the proxy's IP.
+- Run **one** API process: enrollment tokens, login rate limiter and per-process attendance locks
+  are in memory. PostgreSQL does not make these in-memory flows multi-worker safe by itself.
+- Behind a reverse proxy, configure trusted client IP handling at the proxy/network layer; do not
+  blindly trust forwarded IP headers from clients.
 - Deleting a user permanently deletes their embedding, photo and attendance history.
 - Registration photos (`data/faces/<id>.jpg`, max 480 px) are only served to admins and never as static files. Set `STORE_FACE_PHOTOS=False` to store no photos; users registered before this feature have none.
 - Biometric data is personal data: get consent and follow your local regulations.
-- SQLite is fine for small teams; migrate to PostgreSQL (and Alembic) before scaling.
+- Liveness is software-only and is not certified anti-spoofing. Do not treat it as sole proof for
+  high-stakes attendance without a separate approved PAD/hardware or human-verification control.
+- Company use needs an approved biometric-data purpose, notice/consent process, retention schedule,
+  access review and backup/restore procedure. These depend on local law and company policy.
 
 ## 📁 Project structure
 
@@ -138,12 +168,14 @@ non-localhost address, so put a reverse proxy (Caddy / nginx) with TLS in front.
 app/
   api/        auth, signup, admin, ws_session (shared), liveness_ws, recognize_ws, deps
   core/       face_recognition, liveness, security, time_utils
-  services/   matching, attendance, enrollment
+  services/   matching, attendance, enrollment, admin accounts
   models/ schemas/ db/ config.py main.py
 frontend/     index, login (check-in), signup, admin  + styles.css, common.js, liveness-client.js
-tests/        90 tests      scripts/  CLI tools      docker/  Dockerfile + compose
+migrations/   Alembic schema history
+tests/        tests          scripts/  CLI tools      docker/  Dockerfile + compose
 ```
 
 ## 📄 License
 
-MIT — see [LICENSE](LICENSE).
+No license has been selected yet. Add the approved license text to [LICENSE](LICENSE) before
+publishing or redistributing this project.

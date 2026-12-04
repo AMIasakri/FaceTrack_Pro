@@ -55,6 +55,7 @@ class Settings(BaseSettings):
 
     # === Database ===
     DATABASE_URL: str = Field(default="sqlite:///./data/facetrack.db")
+    AUTO_CREATE_SCHEMA: bool = Field(default=True)
 
     # === JWT Auth (admin panel) ===
     # If JWT_SECRET_KEY is not set a random one is generated at start-up
@@ -97,7 +98,7 @@ class Settings(BaseSettings):
 
     # === Admin ===
     ADMIN_EMAIL: str = Field(default="admin@facetrack.local")
-    ADMIN_PASSWORD: str = Field(default="")  # empty = admin login disabled
+    ADMIN_PASSWORD: str = Field(default="")  # used once to bootstrap the first Owner
 
     # === CORS ===
     ALLOWED_ORIGINS: str = Field(default="http://localhost:8000,http://127.0.0.1:8000")
@@ -119,9 +120,9 @@ class Settings(BaseSettings):
     def _check_secrets(self) -> "Settings":
         problems = []
         if self.ADMIN_PASSWORD and (
-            self.ADMIN_PASSWORD in _PLACEHOLDERS or len(self.ADMIN_PASSWORD) < 8
+            self.ADMIN_PASSWORD in _PLACEHOLDERS or len(self.ADMIN_PASSWORD) < 12
         ):
-            problems.append("ADMIN_PASSWORD is a placeholder or shorter than 8 characters")
+            problems.append("ADMIN_PASSWORD is a placeholder or shorter than 12 characters")
         if self.JWT_SECRET_KEY in _PLACEHOLDERS or len(self.JWT_SECRET_KEY) < 32:
             problems.append("JWT_SECRET_KEY is a placeholder or shorter than 32 characters")
         if problems:

@@ -132,6 +132,8 @@ def test_csv_export_and_formula_injection(client, admin_headers, make_user, db):
     assert body.splitlines()[0] == "id,name,employee_id,local_time,type,similarity"
     assert "'=HYPERLINK" in body
     assert ",'-1+1," in body
+    audit = client.get("/api/v1/admin/audit-logs", headers=admin_headers).json()["events"]
+    assert any(event["action"] == "attendance.exported" for event in audit)
 
 
 def test_delete_attendance(client, admin_headers, make_user, db):
@@ -141,3 +143,145 @@ def test_delete_attendance(client, admin_headers, make_user, db):
         == 204
     )
     assert client.delete("/api/v1/admin/attendance/999", headers=admin_headers).status_code == 404
+
+
+def create_account(client, owner_headers, email, role):
+    return client.post(
+        "/api/v1/admin/admin-accounts",
+        headers=owner_headers,
+        json={
+            "email": email,
+            "display_name": role.title(),
+            "password": "company-admin-password-123",
+            "role": role,
+        },
+    )
+
+
+def token_headers(client, email):
+    response = client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": "company-admin-password-123"},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    if data["admin"]["must_change_password"]:
+        password_change = client.post(
+            "/api/v1/auth/password",
+            headers={"Authorization": f"Bearer {data['access_token']}"},
+            json={
+                "current_password": "company-admin-password-123",
+                "new_password": "company-new-password-456",
+            },
+        )
+        assert password_change.status_code == 200
+        response = client.post(
+            "/api/v1/auth/login",
+            json={"email": email, "password": "company-new-password-456"},
+        )
+        assert response.status_code == 200
+    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+
+def test_role_permissions_and_admin_audit_log(client, admin_headers, make_user):
+    created_hr = create_account(client, admin_headers, "hr@example.com", "hr")
+    assert created_hr.status_code == 201
+    assert (
+        create_account(client, admin_headers, "auditor@example.com", "auditor").status_code == 201
+    )
+    hr_headers = token_headers(client, "hr@example.com")
+    auditor_headers = token_headers(client, "auditor@example.com")
+    user = make_user("Pending", 1, active=False)
+
+    assert (
+        client.patch(
+            f"/api/v1/admin/users/{user.id}",
+            json={"is_active": True},
+            headers=hr_headers,
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            "/api/v1/admin/admin-accounts",
+            headers=hr_headers,
+            json={
+                "email": "other@example.com",
+                "display_name": "Other Admin",
+                "password": "company-admin-password-123",
+                "role": "hr",
+            },
+        ).status_code
+        == 403
+    )
+    assert client.get("/api/v1/admin/attendance", headers=auditor_headers).status_code == 200
+    assert (
+        client.patch(
+            f"/api/v1/admin/users/{user.id}",
+            json={"is_active": False},
+            headers=auditor_headers,
+        ).status_code
+        == 403
+    )
+    assert (
+        client.get(
+            f"/api/v1/admin/users/{user.id}/photo",
+            headers=auditor_headers,
+        ).status_code
+        == 403
+    )
+    assert client.get("/api/v1/admin/audit-logs", headers=auditor_headers).status_code == 403
+    changed_role = client.patch(
+        f"/api/v1/admin/admin-accounts/{created_hr.json()['id']}",
+        headers=admin_headers,
+        json={"role": "auditor"},
+    )
+    assert changed_role.status_code == 200
+    assert client.get("/api/v1/admin/attendance", headers=hr_headers).status_code == 401
+
+    logs = client.get("/api/v1/admin/audit-logs", headers=admin_headers)
+    assert logs.status_code == 200
+    assert any(event["action"] == "user.updated" for event in logs.json()["events"])
+    assert all("password" not in str(event["details"]).lower() for event in logs.json()["events"])
+
+
+def test_new_admin_must_change_temporary_password(client, admin_headers):
+    create_account(client, admin_headers, "newhr@example.com", "hr")
+    login_response = client.post(
+        "/api/v1/auth/login",
+        json={"email": "newhr@example.com", "password": "company-admin-password-123"},
+    )
+    assert login_response.status_code == 200
+    data = login_response.json()
+    headers = {"Authorization": f"Bearer {data['access_token']}"}
+    assert data["admin"]["must_change_password"] is True
+    assert client.get("/api/v1/auth/me", headers=headers).status_code == 403
+    changed = client.post(
+        "/api/v1/auth/password",
+        headers=headers,
+        json={
+            "current_password": "company-admin-password-123",
+            "new_password": "company-new-password-456",
+        },
+    )
+    assert changed.status_code == 200
+    assert client.get("/api/v1/auth/me", headers=headers).status_code == 401
+
+
+def test_owner_cannot_disable_themselves_or_last_owner(client, admin_headers):
+    accounts = client.get("/api/v1/admin/admin-accounts", headers=admin_headers).json()["accounts"]
+    owner_id = accounts[0]["id"]
+    response = client.patch(
+        f"/api/v1/admin/admin-accounts/{owner_id}",
+        headers=admin_headers,
+        json={"is_active": False},
+    )
+    assert response.status_code == 409
+    assert (
+        client.patch(
+            f"/api/v1/admin/admin-accounts/{owner_id}",
+            headers=admin_headers,
+            json={"role": "hr"},
+        ).status_code
+        == 409
+    )

@@ -64,3 +64,32 @@ def test_expired_or_forged_tokens_rejected(client):
         client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {forged}"}).status_code
         == 401
     )
+
+
+def test_admin_password_change_revokes_existing_tokens(client, admin_headers):
+    response = client.post(
+        "/api/v1/auth/password",
+        headers=admin_headers,
+        json={
+            "current_password": "test-password-123",
+            "new_password": "new-strong-password-456",
+        },
+    )
+    assert response.status_code == 200
+    assert client.get("/api/v1/auth/me", headers=admin_headers).status_code == 401
+    assert login(client).status_code == 401
+    assert login(client, password="new-strong-password-456").status_code == 200
+
+
+def test_admin_password_policy_requires_twelve_characters(client, admin_headers):
+    response = client.post(
+        "/api/v1/admin/admin-accounts",
+        headers=admin_headers,
+        json={
+            "email": "shortpass@example.com",
+            "display_name": "Short Pass",
+            "password": "short-pass",
+            "role": "hr",
+        },
+    )
+    assert response.status_code == 422

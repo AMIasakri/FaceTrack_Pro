@@ -1,0 +1,11 @@
+cd D:\projekt\FaceTrack_Pro
+.\venv\Scripts\Activate.ps1
+python -m uvicorn app.main:app --reload
+
+
+
+
+
+
+cd D:\projekt\FaceTrack_Pro
+.\venv\Scripts\python.exe -m uvicorn app.main:app --reload

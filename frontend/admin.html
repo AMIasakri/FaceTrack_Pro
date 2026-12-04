@@ -38,6 +38,8 @@
         <button type="button" data-tab="overview" class="active">Overview</button>
         <button type="button" data-tab="attendance">Attendance</button>
         <button type="button" data-tab="users">Users <span class="badge pending hidden" id="pendingBadge"></span></button>
+        <button type="button" data-tab="account">My account</button>
+        <button type="button" data-tab="management" id="managementTab" class="hidden">Administration</button>
       </div>
 
       <!-- Overview -->
@@ -80,6 +82,41 @@
           </div>
           <div class="table-wrap mt" id="userTable"></div>
           <div class="pager" id="userPager"></div>
+        </div>
+      </section>
+
+      <section id="tab-account" class="hidden">
+        <div class="card login-box">
+          <h2>Change password</h2>
+          <form id="passwordForm">
+            <label for="currentPassword">Current password</label>
+            <input type="password" id="currentPassword" required autocomplete="current-password">
+            <label for="newPassword">New password (at least 12 characters)</label>
+            <input type="password" id="newPassword" minlength="12" required autocomplete="new-password">
+            <button class="btn primary block mt" type="submit">Change password</button>
+          </form>
+          <div class="banner hidden" id="passwordMessage" role="status"></div>
+        </div>
+      </section>
+
+      <section id="tab-management" class="hidden">
+        <div class="card">
+          <h2>Administrator accounts</h2>
+          <p class="muted">Share temporary passwords securely. New administrators must change them at first sign-in.</p>
+          <form id="adminCreateForm" class="row">
+            <div><label for="adminName">Name</label><input type="text" id="adminName" required minlength="2" maxlength="100"></div>
+            <div><label for="adminEmail">E-mail</label><input type="email" id="adminEmail" required maxlength="255"></div>
+            <div><label for="adminPassword">Temporary password (12+ characters)</label><input type="password" id="adminPassword" required minlength="12" autocomplete="new-password"></div>
+            <div><label for="adminRole">Role</label>
+              <select id="adminRole"><option value="hr">HR</option><option value="auditor">Auditor</option><option value="owner">Owner</option></select></div>
+            <button class="btn primary" type="submit">Create account</button>
+          </form>
+          <div class="banner hidden" id="adminMessage" role="status"></div>
+          <div class="table-wrap mt" id="adminAccounts"></div>
+        </div>
+        <div class="card mt">
+          <h2>Audit history</h2>
+          <div class="table-wrap" id="auditLogs"></div>
         </div>
       </section>
     </div>

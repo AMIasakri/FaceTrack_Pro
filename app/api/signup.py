@@ -7,9 +7,10 @@ New users are *pending* (inactive) until an admin approves them.
 """
 
 import logging
+import threading
 
 from fastapi import APIRouter, HTTPException
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.api.deps import DbSession
 from app.config import settings
@@ -21,47 +22,54 @@ from app.services.photos import delete_photo, save_photo
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["signup"])
+_signup_lock = threading.Lock()
 
 
 @router.post("/signup", status_code=201)
 def signup(body: SignupRequest, db: DbSession):
     """Register a new user from a verified face (token from /ws/liveness)."""
-    embedding = enrollment_store.get(body.token)
-    if embedding is None:
+    pending = enrollment_store.claim(body.token)
+    if pending is None:
         raise HTTPException(
             status_code=400, detail="Face verification expired. Please redo the liveness check."
         )
 
-    existing, _ = find_best_match(
-        db, embedding, settings.FACE_SIMILARITY_THRESHOLD, only_active=False
-    )
-    if existing is not None:
-        raise HTTPException(status_code=409, detail="This face is already registered")
+    embedding = pending.embedding
+    with _signup_lock:
+        existing, _ = find_best_match(
+            db, embedding, settings.FACE_SIMILARITY_THRESHOLD, only_active=False
+        )
+        if existing is not None:
+            raise HTTPException(status_code=409, detail="This face is already registered")
 
-    user = User(
-        name=body.name,
-        email=str(body.email).lower() if body.email else None,
-        employee_id=body.employee_id,
-        is_active=settings.AUTO_APPROVE_SIGNUPS,
-    )
-    user.set_embedding(embedding)
-    db.add(user)
-    try:
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(
-            status_code=409, detail="E-mail or employee ID is already registered"
-        ) from None
+        user = User(
+            name=body.name,
+            email=str(body.email).lower() if body.email else None,
+            employee_id=body.employee_id,
+            is_active=settings.AUTO_APPROVE_SIGNUPS,
+        )
+        user.set_embedding(embedding)
+        db.add(user)
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            enrollment_store.restore(body.token, pending)
+            raise HTTPException(
+                status_code=409, detail="E-mail or employee ID is already registered"
+            ) from None
+        except SQLAlchemyError:
+            db.rollback()
+            enrollment_store.restore(body.token, pending)
+            raise
     db.refresh(user)
-    photo = enrollment_store.get_photo(body.token) if settings.STORE_FACE_PHOTOS else None
+    photo = pending.photo if settings.STORE_FACE_PHOTOS else None
     delete_photo(user.id)  # never inherit a stale file from a reused id
     if photo:
         try:
             save_photo(user.id, photo)
         except OSError:
             logger.exception("Could not store registration photo of user %s", user.id)
-    enrollment_store.discard(body.token)
     logger.info("New signup: id=%s active=%s", user.id, user.is_active)
 
     return {

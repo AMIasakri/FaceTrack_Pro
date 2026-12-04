@@ -44,5 +44,12 @@ jobs:
       - name: Type check with MyPy
         run: mypy app/ --ignore-missing-imports
 
+      - name: Validate database migrations
+        env:
+          DATABASE_URL: sqlite:///./data/ci-migration.db
+        run: |
+          alembic upgrade head
+          alembic check
+
       - name: Test with pytest
         run: pytest tests/ -v --cov=app --cov-report=term-missing

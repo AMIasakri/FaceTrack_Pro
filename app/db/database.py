@@ -73,7 +73,12 @@ def get_db() -> Generator[Session, None, None]:
 def init_db() -> None:
     """Create all tables (idempotent). Called on application startup."""
     # Import models so they're registered with Base.metadata
-    from app.models import attendance, user  # noqa: F401
+    from app.models import admin_account, attendance, user  # noqa: F401
 
-    Base.metadata.create_all(bind=engine)
+    if settings.AUTO_CREATE_SCHEMA:
+        Base.metadata.create_all(bind=engine)
+    from app.services.admin_accounts import ensure_bootstrap_owner
+
+    with SessionLocal() as db:
+        ensure_bootstrap_owner(db)
     logger.info("Database ready: %s", engine.url.render_as_string(hide_password=True))

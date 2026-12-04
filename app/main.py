@@ -50,7 +50,7 @@ async def lifespan(app: FastAPI):
     )
     init_db()
     if not settings.ADMIN_PASSWORD:
-        logger.warning("ADMIN_PASSWORD is not set: the admin panel login is disabled")
+        logger.warning("ADMIN_PASSWORD is not set: no bootstrap Owner will be created")
     if settings.PRELOAD_MODELS:
         try:
             from app.core.face_recognition import get_recognizer

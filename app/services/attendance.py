@@ -2,6 +2,7 @@
 FaceTrack Pro - Attendance recording (server-side, never trusted from the client).
 """
 
+import threading
 from datetime import timedelta
 
 from sqlalchemy import select
@@ -13,6 +14,7 @@ from app.models.attendance import Attendance
 from app.models.user import User
 
 CHECK_TYPES = ("check_in", "check_out")
+_attendance_lock = threading.Lock()
 
 
 def record_attendance(
@@ -31,27 +33,28 @@ def record_attendance(
     if check_type not in CHECK_TYPES:
         raise ValueError(f"check_type must be one of {CHECK_TYPES}")
 
-    since = utcnow() - timedelta(minutes=settings.ATTENDANCE_COOLDOWN_MINUTES)
-    recent = db.scalars(
-        select(Attendance)
-        .where(
-            Attendance.user_id == user.id,
-            Attendance.check_type == check_type,
-            Attendance.timestamp >= since,
-        )
-        .order_by(Attendance.timestamp.desc())
-        .limit(1)
-    ).first()
-    if recent is not None:
-        return recent, False
+    with _attendance_lock:
+        since = utcnow() - timedelta(minutes=settings.ATTENDANCE_COOLDOWN_MINUTES)
+        recent = db.scalars(
+            select(Attendance)
+            .where(
+                Attendance.user_id == user.id,
+                Attendance.check_type == check_type,
+                Attendance.timestamp >= since,
+            )
+            .order_by(Attendance.timestamp.desc())
+            .limit(1)
+        ).first()
+        if recent is not None:
+            return recent, False
 
-    record = Attendance(
-        user_id=user.id, check_type=check_type, similarity=float(similarity), notes=notes
-    )
-    db.add(record)
-    db.commit()
-    db.refresh(record)
-    return record, True
+        record = Attendance(
+            user_id=user.id, check_type=check_type, similarity=float(similarity), notes=notes
+        )
+        db.add(record)
+        db.commit()
+        db.refresh(record)
+        return record, True
 
 
 def serialize(record: Attendance, user: User | None = None) -> dict:
