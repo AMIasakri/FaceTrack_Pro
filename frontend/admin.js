@@ -530,7 +530,7 @@
             <td>${account.is_active ? 'Active' : 'Disabled'}</td>
             <td>${FT.esc(FT.time(account.last_login_at))}</td>
             <td class="actions">
-              <select data-admin-role="${account.id}" aria-label="Role for ${FT.esc(account.email)}">
+              <select data-admin-role="${account.id}" data-original-role="${FT.esc(account.role)}" aria-label="Role for ${FT.esc(account.email)}">
                 ${['owner', 'hr', 'auditor'].map((role) => `<option value="${role}" ${role === account.role ? 'selected' : ''}>${role}</option>`).join('')}
               </select>
               <button class="btn small" data-admin-role-save="${account.id}">Save role</button>
@@ -585,7 +585,14 @@
     const roleButton = event.target.closest('button[data-admin-role-save]');
     if (roleButton) {
       const id = roleButton.dataset.adminRoleSave;
-      const role = $('adminAccounts').querySelector(`[data-admin-role="${id}"]`).value;
+      const roleSelect = $('adminAccounts').querySelector(`[data-admin-role="${id}"]`);
+      const role = roleSelect.value;
+      if (role === roleSelect.dataset.originalRole) return;
+      const isCurrentAdmin = Number(id) === state.admin.id;
+      const message = isCurrentAdmin
+        ? 'Changing your own role will end this session and require you to sign in again. Continue?'
+        : 'Changing this role updates the administrator permissions and ends their current session. Continue?';
+      if (!confirm(message)) return;
       roleButton.disabled = true;
       try {
         await api(`/api/v1/admin/admin-accounts/${id}`, {
@@ -593,7 +600,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ role }),
         });
-        if (Number(id) === state.admin.id) {
+        if (isCurrentAdmin) {
           logout();
           FT.banner($('loginError'), 'warn', 'Your role changed. Sign in again to continue.');
           return;
