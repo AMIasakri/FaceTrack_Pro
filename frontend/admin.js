@@ -616,14 +616,19 @@
     }
     const button = event.target.closest('button[data-admin-toggle]');
     if (!button) return;
+    const isActive = button.dataset.active === 'true';
+    const message = isActive
+      ? 'Disable this administrator? They will lose access immediately, and their current sessions will be revoked.'
+      : 'Enable this administrator? They will be able to sign in again.';
+    if (!confirm(message)) return;
     button.disabled = true;
     try {
       await api(`/api/v1/admin/admin-accounts/${button.dataset.adminToggle}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ is_active: button.dataset.active !== 'true' }),
+        body: JSON.stringify({ is_active: !isActive }),
       });
-      FT.banner($('adminMessage'), 'ok', button.dataset.active === 'true'
+      FT.banner($('adminMessage'), 'ok', isActive
         ? 'Administrator account disabled.'
         : 'Administrator account enabled.');
       loadManagement();
