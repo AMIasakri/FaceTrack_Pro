@@ -350,6 +350,12 @@
   $('uApply').addEventListener('click', () => loadUsers(1));
   $('uSearch').addEventListener('keydown', (e) => { if (e.key === 'Enter') loadUsers(1); });
   $('uStatus').addEventListener('change', () => loadUsers(1));
+  $('uClear').addEventListener('click', () => {
+    $('uSearch').value = '';
+    $('uStatus').value = 'all';
+    $('userMessage').classList.add('hidden');
+    loadUsers(1);
+  });
 
   // ------------------------------------------------------------- photos
   const photoUrls = new Map();  // user id -> blob: URL (photos need the Authorization header)
