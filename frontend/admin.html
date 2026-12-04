@@ -112,6 +112,12 @@
               <input type="password" id="newPassword" minlength="12" required autocomplete="new-password">
               <button class="btn small" type="button" data-toggle-password="newPassword" aria-controls="newPassword" aria-label="Show password" aria-pressed="false">Show</button>
             </div>
+            <label for="confirmPassword">Confirm new password</label>
+            <div class="password-input">
+              <input type="password" id="confirmPassword" minlength="12" required autocomplete="new-password" aria-describedby="confirmPasswordHint">
+              <button class="btn small" type="button" data-toggle-password="confirmPassword" aria-controls="confirmPassword" aria-label="Show password" aria-pressed="false">Show</button>
+            </div>
+            <p class="status-text" id="confirmPasswordHint">Enter the same new password again.</p>
             <button class="btn primary block mt" type="submit">Change password</button>
           </form>
           <div class="banner hidden" id="passwordMessage" role="status"></div>

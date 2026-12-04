@@ -104,7 +104,20 @@
     event.target.querySelectorAll('button[data-toggle-password]').forEach((button) => {
       setPasswordVisibility(button, false);
     });
+    if (event.target.id === 'passwordForm') $('confirmPassword').setCustomValidity('');
   });
+
+  function validatePasswordConfirmation() {
+    const newPassword = $('newPassword').value;
+    const confirmation = $('confirmPassword');
+    confirmation.setCustomValidity(
+      confirmation.value && confirmation.value !== newPassword
+        ? 'New passwords do not match.'
+        : '',
+    );
+  }
+  $('newPassword').addEventListener('input', validatePasswordConfirmation);
+  $('confirmPassword').addEventListener('input', validatePasswordConfirmation);
 
   // -------------------------------------------------------------- login
   $('loginForm').addEventListener('submit', async (event) => {
