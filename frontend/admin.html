@@ -7,43 +7,50 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <a class="skip-link" href="#adminMain">Skip to admin content</a>
   <header class="topbar"><div class="container">
     <a class="brand" href="index.html">Face<span>Track</span> Pro</a>
     <nav class="nav">
-      <a href="login.html">Check in / out</a><a href="signup.html">Register</a><a class="active" href="admin.html">Admin</a>
+      <a href="login.html">Check in / out</a><a href="signup.html">Register</a><a class="active" href="admin.html" aria-current="page">Admin</a>
     </nav>
   </div></header>
 
-  <main class="container">
+  <main class="container" id="adminMain">
     <!-- Login -->
     <section class="card login-box" id="loginView">
       <h2>Admin sign in</h2>
+      <p class="subtitle">Sign in with your administrator account to continue.</p>
       <form id="loginForm">
         <label for="loginEmail">E-mail</label>
         <input type="email" id="loginEmail" required autocomplete="username">
         <label for="loginPassword">Password</label>
         <input type="password" id="loginPassword" required autocomplete="current-password">
-        <button class="btn primary block mt" type="submit">Sign in</button>
+        <button class="btn primary block mt" id="loginSubmit" type="submit">Sign in</button>
       </form>
-      <div class="banner err hidden" id="loginError"></div>
+      <div class="banner hidden" id="loginError" role="status" aria-live="polite"></div>
     </section>
 
     <!-- Dashboard -->
     <div id="appView" class="hidden">
       <div class="toolbar">
         <h1 class="page-title">Admin panel</h1>
-        <div><span class="muted" id="who"></span> <button class="btn small" id="logout" type="button">Sign out</button></div>
+        <div class="toolbar-actions">
+          <span class="muted" id="who"></span>
+          <button class="btn small" id="refresh" type="button">Refresh</button>
+          <button class="btn small" id="logout" type="button">Sign out</button>
+        </div>
       </div>
-      <div class="tabs" id="tabs">
-        <button type="button" data-tab="overview" class="active">Overview</button>
-        <button type="button" data-tab="attendance">Attendance</button>
-        <button type="button" data-tab="users">Users <span class="badge pending hidden" id="pendingBadge"></span></button>
-        <button type="button" data-tab="account">My account</button>
-        <button type="button" data-tab="management" id="managementTab" class="hidden">Administration</button>
+      <div class="tabs" id="tabs" role="tablist" aria-label="Admin sections">
+        <button id="tabButton-overview" type="button" role="tab" aria-controls="tab-overview" aria-selected="true" tabindex="0" data-tab="overview" class="active">Overview</button>
+        <button id="tabButton-attendance" type="button" role="tab" aria-controls="tab-attendance" aria-selected="false" tabindex="-1" data-tab="attendance">Attendance</button>
+        <button id="tabButton-users" type="button" role="tab" aria-controls="tab-users" aria-selected="false" tabindex="-1" data-tab="users">Users <span class="badge pending hidden" id="pendingBadge"></span></button>
+        <button id="tabButton-account" type="button" role="tab" aria-controls="tab-account" aria-selected="false" tabindex="-1" data-tab="account">My account</button>
+        <button id="tabButton-management" type="button" role="tab" aria-controls="tab-management" aria-selected="false" tabindex="-1" data-tab="management" class="hidden">Administration</button>
       </div>
 
       <!-- Overview -->
-      <section id="tab-overview">
+      <section id="tab-overview" role="tabpanel" aria-labelledby="tabButton-overview" tabindex="0">
+        <div class="banner hidden" id="overviewMessage" role="status" aria-live="polite"></div>
         <div class="grid three" id="stats">
           <div class="card stat"><div class="value" id="sActive">-</div><div class="label">Active users</div></div>
           <div class="card stat"><div class="value" id="sPending">-</div><div class="label">Pending approval</div></div>
@@ -56,7 +63,7 @@
       </section>
 
       <!-- Attendance -->
-      <section id="tab-attendance" class="hidden">
+      <section id="tab-attendance" class="hidden" role="tabpanel" aria-labelledby="tabButton-attendance" tabindex="0">
         <div class="card">
           <div class="row">
             <div><label for="fFrom">From</label><input type="date" id="fFrom"></div>
@@ -64,15 +71,16 @@
             <div><label for="fType">Type</label>
               <select id="fType"><option value="">All</option><option value="check_in">Check in</option><option value="check_out">Check out</option></select></div>
             <button class="btn" id="fApply" type="button">Filter</button>
-            <button class="btn" id="fExport" type="button">⬇ Export CSV</button>
+            <button class="btn" id="fExport" type="button">Export CSV</button>
           </div>
+          <div class="banner hidden" id="exportMessage" role="status" aria-live="polite"></div>
           <div class="table-wrap mt" id="attTable"></div>
           <div class="pager" id="attPager"></div>
         </div>
       </section>
 
       <!-- Users -->
-      <section id="tab-users" class="hidden">
+      <section id="tab-users" class="hidden" role="tabpanel" aria-labelledby="tabButton-users" tabindex="0">
         <div class="card">
           <div class="row">
             <div><label for="uSearch">Search</label><input type="text" id="uSearch" placeholder="Name, e-mail or employee ID"></div>
@@ -80,14 +88,16 @@
               <select id="uStatus"><option value="all">All</option><option value="active">Active</option><option value="inactive">Pending / disabled</option></select></div>
             <button class="btn" id="uApply" type="button">Search</button>
           </div>
+          <div class="banner hidden" id="userMessage" role="status" aria-live="polite"></div>
           <div class="table-wrap mt" id="userTable"></div>
           <div class="pager" id="userPager"></div>
         </div>
       </section>
 
-      <section id="tab-account" class="hidden">
+      <section id="tab-account" class="hidden" role="tabpanel" aria-labelledby="tabButton-account" tabindex="0">
         <div class="card login-box">
           <h2>Change password</h2>
+          <p class="muted">Use a unique password with at least 12 characters.</p>
           <form id="passwordForm">
             <label for="currentPassword">Current password</label>
             <input type="password" id="currentPassword" required autocomplete="current-password">
@@ -99,7 +109,7 @@
         </div>
       </section>
 
-      <section id="tab-management" class="hidden">
+      <section id="tab-management" class="hidden" role="tabpanel" aria-labelledby="tabButton-management" tabindex="0">
         <div class="card">
           <h2>Administrator accounts</h2>
           <p class="muted">Share temporary passwords securely. New administrators must change them at first sign-in.</p>
@@ -111,7 +121,7 @@
               <select id="adminRole"><option value="hr">HR</option><option value="auditor">Auditor</option><option value="owner">Owner</option></select></div>
             <button class="btn primary" type="submit">Create account</button>
           </form>
-          <div class="banner hidden" id="adminMessage" role="status"></div>
+          <div class="banner hidden" id="adminMessage" role="status" aria-live="polite"></div>
           <div class="table-wrap mt" id="adminAccounts"></div>
         </div>
         <div class="card mt">
@@ -121,12 +131,12 @@
       </section>
     </div>
   </main>
-  <div class="modal hidden" id="photoModal" role="dialog" aria-modal="true" aria-labelledby="pmName">
+  <div class="modal hidden" id="photoModal" role="dialog" aria-modal="true" aria-labelledby="pmName" aria-describedby="pmMeta">
     <div class="card modal-card">
       <img id="pmImg" class="modal-photo" alt="Registration photo">
       <h2 id="pmName"></h2>
       <div class="muted" id="pmMeta"></div>
-      <div class="banner hidden" id="pmMsg"></div>
+      <div class="banner hidden" id="pmMsg" role="status" aria-live="polite"></div>
       <div class="row mt">
         <button class="btn primary" id="pmToggle" type="button"></button>
         <button class="btn danger" id="pmDeletePhoto" type="button">Delete photo</button>

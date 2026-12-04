@@ -2,8 +2,18 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const PAGE_SIZE = 15;
-  const state = { att: 1, users: 1, userMap: new Map(), admin: null };
+  const state = {
+    activeTab: 'overview',
+    att: 1,
+    users: 1,
+    userMap: new Map(),
+    admin: null,
+    attendanceRequest: 0,
+    overviewRequest: 0,
+    usersRequest: 0,
+  };
   let token = sessionStorage.getItem('ft_token');
+  let modalReturnFocus = null;
 
   // ---------------------------------------------------------------- API
   async function api(path, options = {}) {
@@ -19,6 +29,7 @@
   function logout() {
     token = null;
     sessionStorage.removeItem('ft_token');
+    closeModal();
     $('appView').classList.add('hidden');
     $('loginView').classList.remove('hidden');
   }
@@ -27,7 +38,7 @@
     state.admin = admin;
     $('loginView').classList.add('hidden');
     $('appView').classList.remove('hidden');
-    $('who').textContent = `${admin.display_name} · ${admin.role}`;
+    $('who').textContent = `${admin.display_name} · ${admin.role.toUpperCase()}`;
     const firstTab = admin.must_change_password ? 'account' : 'overview';
     document.querySelectorAll('#tabs button[data-tab]').forEach((button) => {
       const name = button.dataset.tab;
@@ -36,18 +47,41 @@
         (name === 'management' && admin.role !== 'owner')
           || (admin.must_change_password && name !== 'account'),
       );
-      button.classList.toggle('active', name === firstTab);
     });
-    ['overview', 'attendance', 'users', 'account', 'management'].forEach((name) =>
-      $('tab-' + name).classList.toggle('hidden', name !== firstTab));
+    activateTab(firstTab);
     if (admin.must_change_password) {
       FT.banner(
         $('passwordMessage'),
         'warn',
         'Change your temporary password before using the administration panel.',
       );
-    } else {
-      loadOverview();
+    }
+  }
+
+  function activateTab(name, focus = false) {
+    const button = document.querySelector(`#tabs [data-tab="${name}"]`);
+    if (!button || button.classList.contains('hidden')) return;
+    state.activeTab = name;
+    document.querySelectorAll('#tabs button[data-tab]').forEach((tab) => {
+      const active = tab === button;
+      tab.classList.toggle('active', active);
+      tab.setAttribute('aria-selected', String(active));
+      tab.tabIndex = active ? 0 : -1;
+    });
+    ['overview', 'attendance', 'users', 'account', 'management'].forEach((tabName) => {
+      const panel = $('tab-' + tabName);
+      const active = tabName === name;
+      panel.classList.toggle('hidden', !active);
+      panel.setAttribute('aria-hidden', String(!active));
+    });
+    if (focus) button.focus();
+    if (state.admin && !state.admin.must_change_password) {
+      ({
+        overview: loadOverview,
+        attendance: loadAttendance,
+        users: loadUsers,
+        management: loadManagement,
+      })[name]?.();
     }
   }
 
@@ -55,6 +89,9 @@
   $('loginForm').addEventListener('submit', async (event) => {
     event.preventDefault();
     $('loginError').classList.add('hidden');
+    const submit = $('loginSubmit');
+    submit.disabled = true;
+    submit.textContent = 'Signing in…';
     try {
       const data = await FT.json('/api/v1/auth/login', {
         method: 'POST',
@@ -67,6 +104,9 @@
       showApp(data.admin);
     } catch (error) {
       FT.banner($('loginError'), 'err', error.message);
+    } finally {
+      submit.disabled = false;
+      submit.textContent = 'Sign in';
     }
   });
   $('logout').addEventListener('click', logout);
@@ -75,16 +115,22 @@
   $('tabs').addEventListener('click', (event) => {
     const button = event.target.closest('button[data-tab]');
     if (!button) return;
-    document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b === button));
-    ['overview', 'attendance', 'users', 'account', 'management'].forEach((name) =>
-      $('tab-' + name).classList.toggle('hidden', name !== button.dataset.tab));
-    ({
-      overview: loadOverview,
-      attendance: loadAttendance,
-      users: loadUsers,
-      management: loadManagement,
-    })[button.dataset.tab]?.();
+    activateTab(button.dataset.tab);
   });
+  $('tabs').addEventListener('keydown', (event) => {
+    const tabs = [...$('tabs').querySelectorAll('button[data-tab]:not(.hidden)')];
+    const current = tabs.indexOf(event.target.closest('button[data-tab]'));
+    if (current < 0) return;
+    let next = current;
+    if (event.key === 'ArrowRight') next = (current + 1) % tabs.length;
+    else if (event.key === 'ArrowLeft') next = (current - 1 + tabs.length) % tabs.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = tabs.length - 1;
+    else return;
+    event.preventDefault();
+    activateTab(tabs[next].dataset.tab, true);
+  });
+  $('refresh').addEventListener('click', () => activateTab(state.activeTab));
 
   // ---------------------------------------------------------- rendering
   const typeBadge = (type) =>
@@ -100,8 +146,9 @@
   }
 
   function pager(el, total, page, onPage) {
-    const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-    el.innerHTML = `<span>${total} result${total === 1 ? '' : 's'} · page ${page} of ${pages}</span>
+    const pages = Math.ceil(total / PAGE_SIZE);
+    const displayPage = pages ? page : 0;
+    el.innerHTML = `<span>${total} result${total === 1 ? '' : 's'} · page ${displayPage} of ${pages}</span>
       <span class="btns"><button class="btn small" data-p="${page - 1}" ${page <= 1 ? 'disabled' : ''}>← Prev</button>
       <button class="btn small" data-p="${page + 1}" ${page >= pages ? 'disabled' : ''}>Next →</button></span>`;
     el.querySelectorAll('button[data-p]').forEach((b) => b.addEventListener('click', () => onPage(Number(b.dataset.p))));
@@ -109,11 +156,16 @@
 
   // ----------------------------------------------------------- overview
   async function loadOverview() {
+    const requestId = ++state.overviewRequest;
+    const panel = $('tab-overview');
+    panel.setAttribute('aria-busy', 'true');
+    $('overviewMessage').classList.add('hidden');
     try {
       const [stats, recent] = await Promise.all([
         api('/api/v1/admin/stats'),
         api('/api/v1/admin/attendance?page_size=8'),
       ]);
+      if (requestId !== state.overviewRequest) return;
       $('sActive').textContent = stats.active_users;
       $('sPending').textContent = stats.pending_users;
       $('sPresent').textContent = stats.present_today;
@@ -131,7 +183,13 @@
         bar.style.height = `${Math.round((stats.daily[Number(bar.dataset.i)].count / max) * 100)}px`;
       });
       $('recent').innerHTML = attendanceTable(recent.records);
-    } catch (error) { console.error(error); }
+    } catch (error) {
+      if (requestId === state.overviewRequest) {
+        FT.banner($('overviewMessage'), 'err', `Could not load the overview: ${error.message}`);
+      }
+    } finally {
+      if (requestId === state.overviewRequest) panel.setAttribute('aria-busy', 'false');
+    }
   }
 
   // --------------------------------------------------------- attendance
@@ -144,42 +202,89 @@
   }
 
   async function loadAttendance(page = 1) {
+    const requestId = ++state.attendanceRequest;
     state.att = page;
     const p = attendanceParams();
     p.set('page', page); p.set('page_size', PAGE_SIZE);
+    $('attTable').innerHTML = '<div class="loading">Loading attendance…</div>';
+    $('attTable').setAttribute('aria-busy', 'true');
     try {
       const data = await api('/api/v1/admin/attendance?' + p);
+      if (requestId !== state.attendanceRequest) return;
       $('attTable').innerHTML = attendanceTable(data.records);
       pager($('attPager'), data.count, page, loadAttendance);
-    } catch (error) { $('attTable').innerHTML = `<div class="empty">${FT.esc(error.message)}</div>`; }
+    } catch (error) {
+      if (requestId === state.attendanceRequest) {
+        $('attTable').innerHTML = `<div class="empty">${FT.esc(error.message)}</div>`;
+      }
+    } finally {
+      if (requestId === state.attendanceRequest) $('attTable').setAttribute('aria-busy', 'false');
+    }
   }
-  $('fApply').addEventListener('click', () => loadAttendance(1));
+  function validDateRange() {
+    const hasInvalidRange = $('fFrom').value && $('fTo').value && $('fFrom').value > $('fTo').value;
+    $('fTo').setCustomValidity(hasInvalidRange ? 'End date must be on or after the start date.' : '');
+    if (hasInvalidRange) $('fTo').reportValidity();
+    return !hasInvalidRange;
+  }
+  $('fApply').addEventListener('click', () => {
+    if (validDateRange()) loadAttendance(1);
+  });
+  $('fFrom').addEventListener('change', validDateRange);
+  $('fTo').addEventListener('change', validDateRange);
 
   $('fExport').addEventListener('click', async () => {
-    const response = await fetch(`${FT.origin}/api/v1/admin/attendance/export.csv?${attendanceParams()}`,
-      { headers: { Authorization: `Bearer ${token}` } });
-    if (!response.ok) { alert('Export failed'); return; }
-    const url = URL.createObjectURL(await response.blob());
-    const link = Object.assign(document.createElement('a'), { href: url, download: 'attendance.csv' });
-    document.body.append(link); link.click(); link.remove(); URL.revokeObjectURL(url);
+    if (!validDateRange()) return;
+    const button = $('fExport');
+    button.disabled = true;
+    $('exportMessage').classList.add('hidden');
+    try {
+      const response = await fetch(`${FT.origin}/api/v1/admin/attendance/export.csv?${attendanceParams()}`,
+        { headers: { Authorization: `Bearer ${token}` } });
+      if (!response.ok) {
+        if (response.status === 401) logout();
+        let detail = `Export failed (${response.status})`;
+        try {
+          const data = await response.json();
+          detail = data.detail || detail;
+        } catch { /* The response may not contain JSON. */ }
+        throw new Error(detail);
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const link = Object.assign(document.createElement('a'), { href: url, download: 'attendance.csv' });
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      FT.banner($('exportMessage'), 'ok', 'Attendance export downloaded.');
+    } catch (error) {
+      FT.banner($('exportMessage'), 'err', error.message);
+    } finally {
+      button.disabled = false;
+    }
   });
 
   // -------------------------------------------------------------- users
   async function loadUsers(page = 1) {
+    const requestId = ++state.usersRequest;
     state.users = page;
     photoUrls.forEach((url) => URL.revokeObjectURL(url));
     photoUrls.clear();
     const p = new URLSearchParams({ status: $('uStatus').value, page, page_size: PAGE_SIZE });
     if ($('uSearch').value.trim()) p.set('q', $('uSearch').value.trim());
+    $('userTable').innerHTML = '<div class="loading">Loading users…</div>';
+    $('userTable').setAttribute('aria-busy', 'true');
+    $('userPager').replaceChildren();
     try {
       const data = await api('/api/v1/admin/users?' + p);
+      if (requestId !== state.usersRequest) return;
       state.userMap = new Map(data.users.map((u) => [u.id, u]));
       if (!data.users.length) { $('userTable').innerHTML = '<div class="empty">No users found.</div>'; }
       else {
         const canManage = state.admin.role !== 'auditor';
         const canViewPhotos = state.admin.role !== 'auditor';
         const rows = data.users.map((u) => `
-          <tr><td>${u.has_photo && canViewPhotos ? `<img class="avatar" data-photo="${u.id}" alt="Registration photo for ${FT.esc(u.name)}">` : '<span class="avatar">–</span>'}</td>
+          <tr><td>${u.has_photo && canViewPhotos ? `<button class="photo-button" type="button" data-photo="${u.id}" aria-label="View registration photo for ${FT.esc(u.name)}"><img class="avatar" data-photo="${u.id}" alt=""></button>` : '<span class="avatar" aria-label="No photo">–</span>'}</td>
           <td>${FT.esc(u.name)}</td><td>${FT.esc(u.email || '-')}</td>
           <td>${FT.esc(u.employee_id || '-')}</td>
           <td>${u.is_active ? '<span class="badge active">Active</span>' : '<span class="badge pending">Pending / disabled</span>'}</td>
@@ -191,8 +296,14 @@
         $('userTable').innerHTML = `<table><thead><tr><th>Photo</th><th>Name</th><th>E-mail</th><th>Employee ID</th><th>Status</th><th>Registered</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
       }
       pager($('userPager'), data.count, page, loadUsers);
-      loadThumbs();
-    } catch (error) { $('userTable').innerHTML = `<div class="empty">${FT.esc(error.message)}</div>`; }
+      loadThumbs(requestId);
+    } catch (error) {
+      if (requestId === state.usersRequest) {
+        $('userTable').innerHTML = `<div class="empty">${FT.esc(error.message)}</div>`;
+      }
+    } finally {
+      if (requestId === state.usersRequest) $('userTable').setAttribute('aria-busy', 'false');
+    }
   }
   $('uApply').addEventListener('click', () => loadUsers(1));
   $('uSearch').addEventListener('keydown', (e) => { if (e.key === 'Enter') loadUsers(1); });
@@ -216,36 +327,80 @@
     return url;
   }
 
-  function loadThumbs() {
+  function loadThumbs(requestId) {
     $('userTable').querySelectorAll('img[data-photo]').forEach(async (img) => {
-      try { img.src = await photoUrl(Number(img.dataset.photo)); } catch { img.removeAttribute('src'); }
+      try {
+        const url = await photoUrl(Number(img.dataset.photo));
+        if (requestId === state.usersRequest && img.isConnected) img.src = url;
+      } catch {
+        if (img.isConnected) img.alt = 'Registration photo unavailable';
+      }
     });
   }
 
   let modalUserId = null;
 
-  async function openModal(id) {
+  async function openModal(id, opener) {
     const user = state.userMap.get(id);
     if (!user) return;
+    modalReturnFocus = opener;
     modalUserId = id;
     $('pmName').textContent = user.name;
     $('pmMeta').textContent = [user.email, user.employee_id, 'registered ' + FT.time(user.created_at)]
       .filter(Boolean).join(' · ');
     $('pmToggle').textContent = user.is_active ? 'Disable user' : 'Approve user';
     $('pmMsg').classList.add('hidden');
-    try { $('pmImg').src = await photoUrl(id); } catch { $('pmImg').removeAttribute('src'); }
     $('photoModal').classList.remove('hidden');
+    $('pmImg').removeAttribute('src');
+    $('pmImg').alt = 'Loading registration photo';
+    $('pmClose').focus();
+    try {
+      const url = await photoUrl(id);
+      if (modalUserId === id) {
+        $('pmImg').src = url;
+        $('pmImg').alt = `Registration photo for ${user.name}`;
+      }
+    } catch {
+      if (modalUserId === id) {
+        $('pmImg').alt = 'Registration photo unavailable';
+        FT.banner($('pmMsg'), 'err', 'Could not load this registration photo.');
+      }
+    }
   }
 
-  function closeModal() { $('photoModal').classList.add('hidden'); modalUserId = null; }
+  function closeModal() {
+    if ($('photoModal').classList.contains('hidden')) return;
+    $('photoModal').classList.add('hidden');
+    modalUserId = null;
+    if (modalReturnFocus?.isConnected) modalReturnFocus.focus();
+    modalReturnFocus = null;
+  }
 
   $('userTable').addEventListener('click', (event) => {
-    const img = event.target.closest('img[data-photo]');
-    if (img) openModal(Number(img.dataset.photo));
+    const photoButton = event.target.closest('button[data-photo]');
+    if (photoButton) openModal(Number(photoButton.dataset.photo), photoButton);
   });
   $('pmClose').addEventListener('click', closeModal);
   $('photoModal').addEventListener('click', (event) => { if (event.target === $('photoModal')) closeModal(); });
-  document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeModal(); });
+  document.addEventListener('keydown', (event) => {
+    if ($('photoModal').classList.contains('hidden')) return;
+    if (event.key === 'Escape') {
+      closeModal();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const focusable = [...$('photoModal').querySelectorAll('button:not(:disabled)')];
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  });
 
   $('pmToggle').addEventListener('click', async () => {
     const user = state.userMap.get(modalUserId);
@@ -256,7 +411,9 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ is_active: !user.is_active }),
       });
-      closeModal(); loadUsers(state.users); loadOverview();
+      closeModal();
+      FT.banner($('userMessage'), 'ok', `User ${user.is_active ? 'disabled' : 'approved'}.`);
+      loadUsers(state.users); loadOverview();
     } catch (error) { FT.banner($('pmMsg'), 'err', error.message); }
   });
 
@@ -265,7 +422,9 @@
     try {
       await api(`/api/v1/admin/users/${modalUserId}/photo`, { method: 'DELETE' });
       forgetPhoto(modalUserId);
-      closeModal(); loadUsers(state.users);
+      closeModal();
+      FT.banner($('userMessage'), 'ok', 'Registration photo deleted.');
+      loadUsers(state.users);
     } catch (error) { FT.banner($('pmMsg'), 'err', error.message); }
   });
 
@@ -283,14 +442,20 @@
       } else if (confirm(`Delete "${button.dataset.name}" with their face data and attendance history? This cannot be undone.`)) {
         await api(`/api/v1/admin/users/${id}`, { method: 'DELETE' });
         forgetPhoto(Number(id));
+        FT.banner($('userMessage'), 'ok', 'User and associated data deleted.');
       } else { return; }
+      if (button.dataset.act === 'toggle') {
+        FT.banner($('userMessage'), 'ok', button.dataset.active === 'true' ? 'User disabled.' : 'User approved.');
+      }
       loadUsers(state.users);
       loadOverview();
-    } catch (error) { alert(error.message); }
+    } catch (error) { FT.banner($('userMessage'), 'err', error.message); }
   });
 
   // ------------------------------------------------------- administration
   async function loadManagement() {
+    $('adminAccounts').innerHTML = '<div class="loading">Loading administrator accounts…</div>';
+    $('auditLogs').innerHTML = '<div class="loading">Loading audit history…</div>';
     try {
       const [accounts, audit] = await Promise.all([
         api('/api/v1/admin/admin-accounts'),
@@ -325,11 +490,15 @@
         : '<div class="empty">No audit events.</div>';
     } catch (error) {
       $('adminAccounts').innerHTML = `<div class="empty">${FT.esc(error.message)}</div>`;
+      $('auditLogs').innerHTML = '<div class="empty">Audit history could not be loaded.</div>';
     }
   }
 
   $('adminCreateForm').addEventListener('submit', async (event) => {
     event.preventDefault();
+    const submit = $('adminCreateForm').querySelector('[type="submit"]');
+    submit.disabled = true;
+    $('adminMessage').classList.add('hidden');
     try {
       await api('/api/v1/admin/admin-accounts', {
         method: 'POST',
@@ -346,6 +515,8 @@
       loadManagement();
     } catch (error) {
       FT.banner($('adminMessage'), 'err', error.message);
+    } finally {
+      submit.disabled = false;
     }
   });
 
@@ -354,34 +525,52 @@
     if (roleButton) {
       const id = roleButton.dataset.adminRoleSave;
       const role = $('adminAccounts').querySelector(`[data-admin-role="${id}"]`).value;
+      roleButton.disabled = true;
       try {
         await api(`/api/v1/admin/admin-accounts/${id}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ role }),
         });
+        if (Number(id) === state.admin.id) {
+          logout();
+          FT.banner($('loginError'), 'warn', 'Your role changed. Sign in again to continue.');
+          return;
+        }
+        FT.banner($('adminMessage'), 'ok', 'Administrator role updated.');
         loadManagement();
       } catch (error) {
         FT.banner($('adminMessage'), 'err', error.message);
+      } finally {
+        roleButton.disabled = false;
       }
       return;
     }
     const button = event.target.closest('button[data-admin-toggle]');
     if (!button) return;
+    button.disabled = true;
     try {
       await api(`/api/v1/admin/admin-accounts/${button.dataset.adminToggle}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ is_active: button.dataset.active !== 'true' }),
       });
+      FT.banner($('adminMessage'), 'ok', button.dataset.active === 'true'
+        ? 'Administrator account disabled.'
+        : 'Administrator account enabled.');
       loadManagement();
     } catch (error) {
       FT.banner($('adminMessage'), 'err', error.message);
+    } finally {
+      button.disabled = false;
     }
   });
 
   $('passwordForm').addEventListener('submit', async (event) => {
     event.preventDefault();
+    const submit = $('passwordForm').querySelector('[type="submit"]');
+    submit.disabled = true;
+    $('passwordMessage').classList.add('hidden');
     try {
       await api('/api/v1/auth/password', {
         method: 'POST',
@@ -396,11 +585,17 @@
       $('passwordForm').reset();
     } catch (error) {
       FT.banner($('passwordMessage'), 'err', error.message);
+    } finally {
+      submit.disabled = false;
     }
   });
 
   // --------------------------------------------------------------- init
   if (token) {
-    api('/api/v1/auth/me').then(showApp).catch(() => {});
+    api('/api/v1/auth/me').then(showApp).catch((error) => {
+      if (error.status !== 401) {
+        FT.banner($('loginError'), 'err', `Could not restore your session: ${error.message}`);
+      }
+    });
   }
 })();
