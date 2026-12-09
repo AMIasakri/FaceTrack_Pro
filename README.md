@@ -169,8 +169,9 @@ location and test restore regularly; this script never bypasses the explicit `RE
 
 ## 🛡️ Security notes & limitations
 
-- Run **one** API process: enrollment tokens, login rate limiter and per-process attendance locks
-  are in memory. PostgreSQL does not make these in-memory flows multi-worker safe by itself.
+- Use the included Redis service for shared enrollment, login and attendance coordination.
+  Set `REDIS_PASSWORD` and keep Redis on the private Docker network. Local SQLite development
+  uses the existing in-memory implementations and should remain single-process.
 - Behind a reverse proxy, configure trusted client IP handling at the proxy/network layer; do not
   blindly trust forwarded IP headers from clients.
 - Deleting a user permanently deletes their embedding, photo and attendance history.

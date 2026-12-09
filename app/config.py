@@ -56,6 +56,7 @@ class Settings(BaseSettings):
     # === Database ===
     DATABASE_URL: str = Field(default="sqlite:///./data/facetrack.db")
     AUTO_CREATE_SCHEMA: bool = Field(default=True)
+    REDIS_URL: str = Field(default="")
 
     # === JWT Auth (admin panel) ===
     # If JWT_SECRET_KEY is not set a random one is generated at start-up

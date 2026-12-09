@@ -12,8 +12,10 @@ from collections import defaultdict, deque
 from datetime import UTC, datetime, timedelta
 
 import jwt
+from redis.exceptions import RedisError
 
 from app.config import settings
+from app.core.redis_state import redis_client
 
 PASSWORD_HASH_ITERATIONS = 600_000
 
@@ -83,13 +85,14 @@ def decode_access_token(token: str) -> dict | None:
 
 
 class LoginRateLimiter:
-    """In-memory failed-login limiter (per client key, e.g. IP address)."""
+    """In-memory or Redis failed-login limiter."""
 
     def __init__(self, max_attempts: int, window_seconds: int) -> None:
         self.max_attempts = max_attempts
         self.window = window_seconds
         self._failures: dict[str, deque[float]] = defaultdict(deque)
         self._lock = threading.Lock()
+        self.redis = redis_client()
 
     def _prune(self, key: str, now: float) -> deque[float]:
         failures = self._failures[key]
@@ -98,19 +101,56 @@ class LoginRateLimiter:
         return failures
 
     def is_blocked(self, key: str) -> bool:
+        if self.redis is not None:
+            try:
+                redis_key = f"facetrack:login_failures:{key}"
+                now = time.time()
+                cutoff = now - self.window
+                pipe = self.redis.pipeline(transaction=True)
+                pipe.zremrangebyscore(redis_key, "-inf", cutoff)
+                pipe.zcard(redis_key)
+                pipe.expire(redis_key, self.window)
+                _, count, _ = pipe.execute()
+                return int(count) >= self.max_attempts
+            except RedisError:
+                return True
         with self._lock:
             return len(self._prune(key, time.monotonic())) >= self.max_attempts
 
     def register_failure(self, key: str) -> None:
+        if self.redis is not None:
+            try:
+                redis_key = f"facetrack:login_failures:{key}"
+                pipe = self.redis.pipeline(transaction=True)
+                pipe.zadd(redis_key, {str(time.time_ns()): time.time()})
+                pipe.zremrangebyscore(redis_key, "-inf", time.time() - self.window)
+                pipe.expire(redis_key, self.window)
+                pipe.execute()
+            except RedisError:
+                return
+            return
         with self._lock:
             now = time.monotonic()
             self._prune(key, now).append(now)
 
     def reset(self, key: str) -> None:
+        if self.redis is not None:
+            try:
+                self.redis.delete(f"facetrack:login_failures:{key}")
+            except RedisError:
+                return
+            return
         with self._lock:
             self._failures.pop(key, None)
 
     def reset_all(self) -> None:
+        if self.redis is not None:
+            try:
+                for key in self.redis.scan_iter("facetrack:login_failures:*"):
+                    self.redis.delete(key)
+            except RedisError:
+                return
+            return
         with self._lock:
             self._failures.clear()
 

@@ -2,6 +2,18 @@
 # Needs ../.env with at least ADMIN_PASSWORD and JWT_SECRET_KEY (see .env.example)
 
 services:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "no", "--requirepass", "${REDIS_PASSWORD:?Set a URL-safe REDIS_PASSWORD in ../.env}"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set a URL-safe REDIS_PASSWORD in ../.env}
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" ping | grep PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
   db:
     image: postgres:16-alpine
     environment:
@@ -49,12 +61,15 @@ services:
       AUTO_CREATE_SCHEMA: "False"
       USE_GPU: "False"
       DATABASE_URL: postgresql+psycopg://facetrack:${POSTGRES_PASSWORD}@db:5432/facetrack
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
       FACE_MODEL_ROOT: /app/data/models
     volumes:
       # Database, downloaded models and logs survive container re-creation
       - ../data:/app/data
     depends_on:
       db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     command: ["sh", "-c", "alembic upgrade head && python -m uvicorn app.main:app --host 0.0.0.0 --port 8000"]
     restart: unless-stopped

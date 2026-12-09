@@ -3,18 +3,40 @@ FaceTrack Pro - Attendance recording (server-side, never trusted from the client
 """
 
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import timedelta
 
+from redis.exceptions import LockError, RedisError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.core.redis_state import redis_client
 from app.core.time_utils import to_iso, utcnow
 from app.models.attendance import Attendance
 from app.models.user import User
 
 CHECK_TYPES = ("check_in", "check_out")
 _attendance_lock = threading.Lock()
+
+
+@contextmanager
+def attendance_lock(user_id: int, check_type: str) -> Iterator[None]:
+    client = redis_client()
+    if client is None:
+        with _attendance_lock:
+            yield
+        return
+    try:
+        with client.lock(
+            f"facetrack:attendance:{user_id}:{check_type}",
+            timeout=10,
+            blocking_timeout=5,
+        ):
+            yield
+    except (LockError, RedisError) as error:
+        raise RuntimeError("Attendance coordination service is unavailable") from error
 
 
 def record_attendance(
@@ -33,7 +55,7 @@ def record_attendance(
     if check_type not in CHECK_TYPES:
         raise ValueError(f"check_type must be one of {CHECK_TYPES}")
 
-    with _attendance_lock:
+    with attendance_lock(user.id, check_type):
         since = utcnow() - timedelta(minutes=settings.ATTENDANCE_COOLDOWN_MINUTES)
         recent = db.scalars(
             select(Attendance)
