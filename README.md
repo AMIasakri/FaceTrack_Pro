@@ -167,6 +167,31 @@ python scripts/restore_database.py backups/facetrack-YYYYMMDD-HHMMSS.dump --conf
 Backups are stored in `backups/`, which is ignored by Git. Copy backups to an encrypted off-host
 location and test restore regularly; this script never bypasses the explicit `RESTORE` confirmation.
 
+## 🔄 SQLite to PostgreSQL migration
+
+Take a fresh backup, stop writes, and dry-run the migration:
+
+```bash
+python scripts/migrate_sqlite_to_postgres.py \
+  --source sqlite:///./data/facetrack.db \
+  --target "postgresql+psycopg://facetrack:DB_PASSWORD@127.0.0.1:5432/facetrack" \
+  --dry-run
+```
+
+Run the migration with explicit confirmation:
+
+```bash
+python scripts/migrate_sqlite_to_postgres.py \
+  --source sqlite:///./data/facetrack.db \
+  --target "postgresql+psycopg://facetrack:DB_PASSWORD@127.0.0.1:5432/facetrack" \
+  --copy-photos \
+  --confirm MIGRATE
+```
+
+The migration is idempotent and preserves source IDs where possible. It does not delete the SQLite
+database or existing PostgreSQL data. Verify counts and sign in with the migrated admin accounts
+before routing production kiosks to PostgreSQL.
+
 ## 🛡️ Security notes & limitations
 
 - Use the included Redis service for shared enrollment, login and attendance coordination.
