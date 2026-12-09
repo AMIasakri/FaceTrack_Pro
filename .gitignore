@@ -74,3 +74,4 @@ docker-compose.override.yml
 Thumbs.db
 desktop.ini
 .ruff_cache/
+backups/

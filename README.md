@@ -150,6 +150,23 @@ PostgreSQL and application data in volumes, and binds the API to localhost. Put 
 TLS for `DOMAIN`, exposes ports 80/443, and does not publish the API port outside Docker.
 Local Python development continues to use SQLite.
 
+## 💾 PostgreSQL backups
+
+Create a compressed PostgreSQL backup and keep the newest 14 copies:
+
+```bash
+python scripts/backup_database.py
+```
+
+Restore only after stopping writes and taking a fresh backup:
+
+```bash
+python scripts/restore_database.py backups/facetrack-YYYYMMDD-HHMMSS.dump --confirm RESTORE
+```
+
+Backups are stored in `backups/`, which is ignored by Git. Copy backups to an encrypted off-host
+location and test restore regularly; this script never bypasses the explicit `RESTORE` confirmation.
+
 ## 🛡️ Security notes & limitations
 
 - Run **one** API process: enrollment tokens, login rate limiter and per-process attendance locks
