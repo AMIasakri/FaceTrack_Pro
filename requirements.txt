@@ -27,7 +27,7 @@ opencv-python==4.10.0.84
 pillow==11.0.0
 onnxruntime==1.19.2              # use onnxruntime-gpu instead for NVIDIA GPUs
 insightface==0.7.3
-mediapipe==0.10.14
+mediapipe==0.10.18
 
 # --- pins for loosely-specified transitive deps (keep numpy 1.26 installable) ---
 opencv-contrib-python==4.10.0.84
