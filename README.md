@@ -145,7 +145,8 @@ docker compose --env-file ../.env up --build
 
 Production Compose uses PostgreSQL, runs Alembic migrations before starting the API, persists
 PostgreSQL and application data in volumes, and binds the API to localhost. Put a TLS reverse proxy
-(Caddy / nginx) in front before connecting kiosks; do not expose the HTTP API directly to a network.
+(Caddy) in front before connecting kiosks; the included Caddy service automatically provisions
+TLS for `DOMAIN`, exposes ports 80/443, and does not publish the API port outside Docker.
 Local Python development continues to use SQLite.
 
 ## 🛡️ Security notes & limitations
