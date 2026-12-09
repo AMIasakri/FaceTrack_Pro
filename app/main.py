@@ -9,12 +9,16 @@ from logging.handlers import RotatingFileHandler
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from redis.exceptions import RedisError
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.api import admin, auth, liveness_ws, recognize_ws
 from app.api import signup as signup_api
 from app.config import FRONTEND_DIR, LOGS_DIR, settings
+from app.core.redis_state import redis_client
 from app.db.database import engine, init_db
 
 logger = logging.getLogger("app")
@@ -130,8 +134,37 @@ async def info():
 
 @app.get("/health", tags=["Health"])
 async def health_check():
-    """Health check endpoint."""
+    """Liveness check: the application process is responding."""
     return {"status": "healthy", "app": settings.APP_NAME, "version": settings.APP_VERSION}
+
+
+@app.get("/ready", tags=["Health"])
+async def readiness_check():
+    """Readiness check for database and configured shared state services."""
+    checks = {"database": "healthy", "redis": "not_configured"}
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+    except SQLAlchemyError:
+        logger.exception("Readiness check failed: database unavailable")
+        checks["database"] = "unavailable"
+
+    client = redis_client()
+    if client is not None:
+        try:
+            client.ping()
+            checks["redis"] = "healthy"
+        except RedisError:
+            logger.exception("Readiness check failed: Redis unavailable")
+            checks["redis"] = "unavailable"
+        finally:
+            client.close()
+
+    ready = all(value in {"healthy", "not_configured"} for value in checks.values())
+    return JSONResponse(
+        status_code=200 if ready else 503,
+        content={"status": "ready" if ready else "not_ready", "checks": checks},
+    )
 
 
 @app.get("/api/v1/ping", tags=["API"])

@@ -1,10 +1,49 @@
 """Basic app / health tests."""
 
+from redis.exceptions import ConnectionError as RedisConnectionError
+from sqlalchemy.exc import OperationalError
+
 
 def test_health(client):
     data = client.get("/health").json()
     assert data["status"] == "healthy"
     assert data["app"] == "FaceTrack Pro"
+
+
+def test_readiness_checks_database_and_optional_redis(client):
+    response = client.get("/ready")
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "ready",
+        "checks": {"database": "healthy", "redis": "not_configured"},
+    }
+
+
+def test_readiness_returns_service_unavailable_when_database_is_down(client, monkeypatch):
+    def fail_connect():
+        raise OperationalError("SELECT 1", {}, Exception("database unavailable"))
+
+    monkeypatch.setattr("app.main.engine.connect", fail_connect)
+
+    response = client.get("/ready")
+    assert response.status_code == 503
+    assert response.json()["status"] == "not_ready"
+    assert response.json()["checks"]["database"] == "unavailable"
+
+
+def test_readiness_returns_service_unavailable_when_redis_is_down(client, monkeypatch):
+    class BrokenRedis:
+        def ping(self):
+            raise RedisConnectionError("Redis unavailable")
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("app.main.redis_client", lambda: BrokenRedis())
+
+    response = client.get("/ready")
+    assert response.status_code == 503
+    assert response.json()["checks"]["redis"] == "unavailable"
 
 
 def test_info(client):

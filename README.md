@@ -194,6 +194,9 @@ before routing production kiosks to PostgreSQL.
 
 ## 🛡️ Security notes & limitations
 
+- `/health` is a liveness check; `/ready` checks PostgreSQL/SQLite and configured Redis before
+  sending traffic. Monitor `/ready` for service availability without exposing connection details.
+
 - Use the included Redis service for shared enrollment, login and attendance coordination.
   Set `REDIS_PASSWORD` and keep Redis on the private Docker network. Local SQLite development
   uses the existing in-memory implementations and should remain single-process.
