@@ -1,0 +1,93 @@
+name: Release Docker image
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  validate-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Create CI production environment
+        run: |
+          cp .env.example .env
+          cat >> .env <<'EOF'
+          DEBUG=False
+          DOMAIN=localhost
+          ADMIN_PASSWORD=CI-Owner-Password-2026!
+          JWT_SECRET_KEY=CI-JWT-Secret-Key-32-Characters-Minimum-2026!
+          POSTGRES_PASSWORD=CI-Postgres-Password-2026!
+          REDIS_PASSWORD=CI-Redis-Password-2026!
+          EOF
+
+      - name: Validate Docker Compose
+        run: docker compose -f docker/docker-compose.yml --env-file .env config --quiet
+
+      - name: Start production stack
+        run: docker compose -f docker/docker-compose.yml --env-file .env up --build -d --wait
+
+      - name: Verify application health
+        run: |
+          for attempt in {1..30}; do
+            if curl --fail --silent --show-error http://127.0.0.1/health; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose -f docker/docker-compose.yml --env-file .env logs
+          exit 1
+
+      - name: Stop production stack
+        if: always()
+        run: docker compose -f docker/docker-compose.yml --env-file .env down -v
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/') }}
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Create GitHub release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            --title "FaceTrack Pro ${GITHUB_REF_NAME}" \
+            --generate-notes

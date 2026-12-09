@@ -223,3 +223,16 @@ tests/        tests          scripts/  CLI tools      docker/  Dockerfile + comp
 ## 📄 License
 
 This project is licensed under the MIT License. See [LICENSE](LICENSE).
+
+## 🚀 Releases
+
+Push a semantic version tag to publish a Docker image and GitHub Release:
+
+```bash
+git tag v0.3.0
+git push origin v0.3.0
+```
+
+The release workflow validates Docker Compose, starts PostgreSQL/Redis/Caddy, checks `/health`,
+publishes `ghcr.io/AMIasakri/FaceTrack_Pro`, and creates GitHub release notes. The workflow is
+defined in [`.github/workflows/release.yml`](.github/workflows/release.yml).
