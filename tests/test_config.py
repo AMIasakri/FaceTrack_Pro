@@ -32,6 +32,11 @@ def test_production_rejects_placeholder_admin_password():
         build(DEBUG=False, ADMIN_PASSWORD="change-this-password", JWT_SECRET_KEY=STRONG)
 
 
+def test_production_rejects_blank_jwt_secret():
+    with pytest.raises(ValueError, match="JWT_SECRET_KEY"):
+        build(DEBUG=False, JWT_SECRET_KEY="", ADMIN_PASSWORD="long-enough-pw")
+
+
 def test_production_rejects_short_admin_password_and_weak_jwt():
     with pytest.raises(ValueError, match="JWT_SECRET_KEY"):
         build(DEBUG=False, ADMIN_PASSWORD="long-enough-pw", JWT_SECRET_KEY="short")

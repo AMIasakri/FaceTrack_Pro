@@ -111,14 +111,16 @@ class Settings(BaseSettings):
     @field_validator("JWT_SECRET_KEY", mode="before")
     @classmethod
     def _random_key_if_blank(cls, value: object) -> object:
-        """`JWT_SECRET_KEY=` (blank line in .env) means "generate one", never an empty key."""
-        if value is None or (isinstance(value, str) and not value.strip()):
-            return secrets.token_urlsafe(48)
         return value
 
     @model_validator(mode="after")
     def _check_secrets(self) -> "Settings":
         problems = []
+        if isinstance(self.JWT_SECRET_KEY, str) and not self.JWT_SECRET_KEY.strip():
+            if self.DEBUG:
+                self.JWT_SECRET_KEY = secrets.token_urlsafe(48)
+            else:
+                problems.append("JWT_SECRET_KEY is not set")
         if self.ADMIN_PASSWORD and (
             self.ADMIN_PASSWORD in _PLACEHOLDERS or len(self.ADMIN_PASSWORD) < 12
         ):

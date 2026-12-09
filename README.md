@@ -139,6 +139,7 @@ mypy app --ignore-missing-imports
 ```bash
 cp .env.example .env        # set ADMIN_PASSWORD (12+ chars), JWT_SECRET_KEY and POSTGRES_PASSWORD
 # Generate a URL-safe database password: python -c "import secrets; print(secrets.token_hex(32))"
+python scripts/generate_production_secrets.py
 cd docker
 docker compose --env-file ../.env up --build
 ```
@@ -178,5 +179,4 @@ tests/        tests          scripts/  CLI tools      docker/  Dockerfile + comp
 
 ## 📄 License
 
-No license has been selected yet. Add the approved license text to [LICENSE](LICENSE) before
-publishing or redistributing this project.
+This project is licensed under the MIT License. See [LICENSE](LICENSE).
