@@ -32,9 +32,9 @@ services:
   proxy:
     image: caddy:2.10-alpine
     ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
+      - "${PUBLISH_ADDRESS:-127.0.0.1}:80:80"
+      - "${PUBLISH_ADDRESS:-127.0.0.1}:443:443"
+      - "${PUBLISH_ADDRESS:-127.0.0.1}:443:443/udp"
     environment:
       DOMAIN: ${DOMAIN:-localhost}
     volumes:

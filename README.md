@@ -5,8 +5,8 @@
 [![Python](https://img.shields.io/badge/Python-3.11-blue?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![InsightFace](https://img.shields.io/badge/InsightFace-0.7.3-orange)](https://github.com/deepinsight/insightface)
-[![MediaPipe](https://img.shields.io/badge/MediaPipe-0.10.14-4285F4?logo=google&logoColor=white)](https://mediapipe.dev/)
-[![Tests](https://img.shields.io/badge/Tests-97%20passed-brightgreen)](tests/)
+[![MediaPipe](https://img.shields.io/badge/MediaPipe-0.10.18-4285F4?logo=google&logoColor=white)](https://mediapipe.dev/)
+[![Tests](https://img.shields.io/badge/Tests-105%20passed-brightgreen)](tests/)
 
 ---
 
@@ -20,7 +20,7 @@ security happens **on the server**: liveness, recognition and the attendance rec
 - 🔐 **Admin panel** — individual Owner / HR / Auditor accounts, role checks, audit history
 - 🖼️ **Registration photo** — admins can see the photo a user registered with (optional, deletable)
 - 🧑‍💼 **Safe registration** — liveness → one-time server token → *pending* account → admin approves
-- 🐳 **Docker ready**, ✅ **90 automated tests**
+- 🐳 **Docker ready**, ✅ **105 automated tests**
 
 > ⚠️ The liveness check raises the bar against printed photos and simple replays, but it is
 > software-only (no depth/IR sensor). Do not rely on it alone for high-security use.
@@ -31,8 +31,8 @@ security happens **on the server**: liveness, recognition and the attendance rec
 install the *Microsoft C++ Build Tools* first if `pip` complains.
 
 ```bash
-git clone https://github.com/AMIasakri/FaceTrack-Pro.git
-cd FaceTrack-Pro
+git clone https://github.com/AMIasakri/FaceTrack_Pro.git
+cd FaceTrack_Pro
 
 python -m venv venv
 venv\Scripts\activate            # Windows
@@ -145,10 +145,28 @@ docker compose --env-file ../.env up --build
 ```
 
 Production Compose uses PostgreSQL, runs Alembic migrations before starting the API, persists
-PostgreSQL and application data in volumes, and binds the API to localhost. Put a TLS reverse proxy
-(Caddy) in front before connecting kiosks; the included Caddy service automatically provisions
-TLS for `DOMAIN`, exposes ports 80/443, and does not publish the API port outside Docker.
+PostgreSQL and application data in volumes, and keeps the API and database ports inside Docker.
+Caddy terminates HTTPS; its ports bind to `PUBLISH_ADDRESS`, which defaults to `127.0.0.1`.
 Local Python development continues to use SQLite.
+
+### Company intranet
+
+For staff or kiosks on the company network:
+
+1. Set `DOMAIN` to the DNS name staff will use and set `PUBLISH_ADDRESS` to the server's fixed
+   private LAN IP (for example `10.20.0.15`), not `0.0.0.0`. Keep the default loopback address for
+   a single-computer installation.
+2. Make the company DNS name resolve to that LAN IP. Configure Caddy with a certificate trusted by
+   the staff browsers; public DNS names can use Caddy's automatic HTTPS when certificate validation
+   is reachable, while private names need a company-trusted certificate authority.
+3. Restrict inbound ports 80 and 443 to the company network using the server firewall. Do not expose
+   the API, PostgreSQL, or Redis ports directly.
+4. Start the stack and verify `https://<DOMAIN>/health` and `https://<DOMAIN>/ready` from a staff
+   device. The browser camera requires HTTPS outside localhost.
+
+The Compose file publishes only the proxy on the selected host address. This configuration still
+needs validation on the company's server, including DNS, certificate trust, firewall rules, and
+camera access from the actual kiosk browsers.
 
 ## 💾 PostgreSQL backups
 

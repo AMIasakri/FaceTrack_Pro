@@ -18,6 +18,18 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Validate Docker Compose
+        run: |
+          cp .env.example .env
+          cat >> .env <<'EOF'
+          DEBUG=False
+          ADMIN_PASSWORD=CI-Owner-Password-2026!
+          JWT_SECRET_KEY=CI-JWT-Secret-Key-32-Characters-Minimum-2026!
+          POSTGRES_PASSWORD=CI-Postgres-Password-2026!
+          REDIS_PASSWORD=CI-Redis-Password-2026!
+          EOF
+          docker compose -f docker/docker-compose.yml --env-file .env config --quiet
+
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
         with:
