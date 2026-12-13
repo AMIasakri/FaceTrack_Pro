@@ -29,7 +29,7 @@ def find_best_match(
     vectors: list[np.ndarray] = []
     for user in db.scalars(stmt):
         stored = user.get_embedding()
-        if stored.shape[0] == EMBEDDING_DIM:  # skip rows from a different model
+        if stored is not None and stored.shape[0] == EMBEDDING_DIM:
             users.append(user)
             vectors.append(stored)
 

@@ -2,8 +2,13 @@
 
 from datetime import timedelta
 
+import numpy as np
+
 from app.core.time_utils import utcnow
 from app.models.attendance import Attendance
+from app.models.user import User
+from app.services.matching import find_best_match
+from app.services.photos import photo_path
 
 
 def add_record(db, user, minutes_ago=0, check_type="check_in", similarity=0.9):
@@ -99,6 +104,47 @@ def test_delete_user_cascades_attendance(client, admin_headers, make_user, db):
     assert client.delete(f"/api/v1/admin/users/{user.id}", headers=admin_headers).status_code == 204
     assert db.query(Attendance).count() == 0
     assert client.delete(f"/api/v1/admin/users/{user.id}", headers=admin_headers).status_code == 404
+
+
+def test_archive_user_removes_biometrics_and_preserves_attendance(
+    client, admin_headers, make_user, db
+):
+    user = make_user("Alice", employee_id="E1")
+    add_record(db, user)
+    photo = photo_path(user.id)
+    photo.write_bytes(b"registration-photo")
+
+    response = client.post(f"/api/v1/admin/users/{user.id}/archive", headers=admin_headers)
+
+    assert response.status_code == 204
+    db.expire_all()
+    archived = db.get(User, user.id)
+    assert archived is not None
+    assert archived.is_active is False
+    assert archived.archived_at is not None
+    assert archived.embedding is None
+    assert not photo.exists()
+    assert db.query(Attendance).count() == 1
+    match, similarity = find_best_match(db, np.ones(512, dtype=np.float32), 0.5, only_active=False)
+    assert match is None and similarity == 0.0
+    archived_users = client.get(
+        "/api/v1/admin/users?status=archived", headers=admin_headers
+    ).json()["users"]
+    assert len(archived_users) == 1 and archived_users[0]["is_archived"] is True
+    assert client.get("/api/v1/admin/stats", headers=admin_headers).json()["pending_users"] == 0
+
+
+def test_archived_user_cannot_be_reactivated(client, admin_headers, make_user):
+    user = make_user()
+    response = client.post(f"/api/v1/admin/users/{user.id}/archive", headers=admin_headers)
+    assert response.status_code == 204
+    response = client.patch(
+        f"/api/v1/admin/users/{user.id}",
+        json={"is_active": True},
+        headers=admin_headers,
+    )
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Archived users cannot be reactivated"
 
 
 def test_attendance_list_filters(client, admin_headers, make_user, db):

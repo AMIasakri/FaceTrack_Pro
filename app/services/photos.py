@@ -48,6 +48,7 @@ def delete_photo(user_id: int) -> None:
         photo_path(user_id).unlink(missing_ok=True)
     except OSError:
         logger.exception("Could not delete photo of user %s", user_id)
+        raise
 
 
 def has_photo(user_id: int) -> bool:

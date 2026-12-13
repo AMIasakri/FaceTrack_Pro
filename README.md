@@ -43,6 +43,7 @@ pip install -r requirements.txt  # (use requirements-dev.txt to also get pytest/
 copy .env.example .env           # Windows   (Linux/macOS: cp .env.example .env)
 # edit .env: set ADMIN_PASSWORD (min 12 chars) and TIMEZONE
 
+alembic upgrade head
 python -m uvicorn app.main:app --reload
 ```
 
@@ -221,6 +222,9 @@ before routing production kiosks to PostgreSQL.
 - Behind a reverse proxy, configure trusted client IP handling at the proxy/network layer; do not
   blindly trust forwarded IP headers from clients.
 - Deleting a user permanently deletes their embedding, photo and attendance history.
+- Archiving a user removes their embedding and registration photo but keeps their identity and
+  attendance history. Archived users are excluded from recognition and cannot be reactivated from
+  the user editor.
 - Registration photos (`data/faces/<id>.jpg`, max 480 px) are only served to admins and never as static files. Set `STORE_FACE_PHOTOS=False` to store no photos; users registered before this feature have none.
 - Biometric data is personal data: get consent and follow your local regulations.
 - Liveness is software-only and is not certified anti-spoofing. Do not treat it as sole proof for

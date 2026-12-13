@@ -23,7 +23,8 @@ class User(Base):
     """
     User model with face embedding.
 
-    The embedding is stored as binary (float32 numpy array, L2-normalised).
+    The embedding is stored as binary (float32 numpy array, L2-normalised), or NULL
+    after the user is archived and biometric data is erased.
     ``is_active=False`` means "pending approval" or "disabled": such users cannot check in.
     """
 
@@ -37,10 +38,11 @@ class User(Base):
     )
 
     # Face embedding (512-dim float32 = 2048 bytes)
-    embedding: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    embedding: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
 
     # Metadata
     is_active: Mapped[bool] = mapped_column(default=True)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
@@ -52,9 +54,9 @@ class User(Base):
         """Store numpy embedding as binary."""
         self.embedding = embedding.astype(np.float32).tobytes()
 
-    def get_embedding(self) -> np.ndarray:
+    def get_embedding(self) -> np.ndarray | None:
         """Load embedding from binary as numpy array."""
-        return np.frombuffer(self.embedding, dtype=np.float32)
+        return None if self.embedding is None else np.frombuffer(self.embedding, dtype=np.float32)
 
     def __repr__(self) -> str:
         return f"<User(id={self.id}, name='{self.name}')>"

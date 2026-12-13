@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.api.deps import DbSession, HrUser, OwnerUser, StaffUser, require_admin
 from app.core.security import hash_password
-from app.core.time_utils import local_day_bounds, local_today, to_iso, to_local
+from app.core.time_utils import local_day_bounds, local_today, to_iso, to_local, utcnow
 from app.models.admin_account import AdminAccount, AuditLog
 from app.models.attendance import Attendance
 from app.models.user import User
@@ -37,6 +37,8 @@ def _user_dict(user: User) -> dict:
         "email": user.email,
         "employee_id": user.employee_id,
         "is_active": user.is_active,
+        "is_archived": user.archived_at is not None,
+        "archived_at": to_iso(user.archived_at),
         "has_photo": has_photo(user.id),
         "created_at": to_iso(user.created_at),
     }
@@ -79,13 +81,18 @@ def get_stats(db: DbSession, _admin: StaffUser):
             Attendance.timestamp < today_end,
         )
     )
-    total = db.scalar(select(func.count(User.id))) or 0
     active = db.scalar(select(func.count(User.id)).where(User.is_active.is_(True))) or 0
+    pending = (
+        db.scalar(
+            select(func.count(User.id)).where(User.is_active.is_(False), User.archived_at.is_(None))
+        )
+        or 0
+    )
 
     return {
         "total_users": active,  # kept for backwards compatibility: active users
         "active_users": active,
-        "pending_users": total - active,
+        "pending_users": pending,
         "today_attendance": daily[-1]["count"],
         "present_today": present_today or 0,
         "week_attendance": sum(d["count"] for d in daily),
@@ -98,7 +105,7 @@ def get_stats(db: DbSession, _admin: StaffUser):
 def list_users(
     db: DbSession,
     _admin: StaffUser,
-    status: Annotated[str, Query(pattern="^(all|active|inactive)$")] = "all",
+    status: Annotated[str, Query(pattern="^(all|active|inactive|archived)$")] = "all",
     q: Annotated[str | None, Query(max_length=100)] = None,
     page: PageParam = 1,
     page_size: PageSizeParam = 20,
@@ -108,7 +115,9 @@ def list_users(
     if status == "active":
         stmt = stmt.where(User.is_active.is_(True))
     elif status == "inactive":
-        stmt = stmt.where(User.is_active.is_(False))
+        stmt = stmt.where(User.is_active.is_(False), User.archived_at.is_(None))
+    elif status == "archived":
+        stmt = stmt.where(User.archived_at.is_not(None))
     if q:
         q = q.strip()
         stmt = stmt.where(
@@ -141,6 +150,8 @@ def _get_user(db, user_id: int) -> User:
 def update_user(user_id: int, body: UserUpdate, db: DbSession, admin: HrUser):
     """Approve / deactivate a user or edit name, e-mail and employee ID."""
     user = _get_user(db, user_id)
+    if user.archived_at is not None and body.is_active is True:
+        raise HTTPException(status_code=409, detail="Archived users cannot be reactivated")
     for field, value in body.model_dump(exclude_unset=True).items():
         if field == "email" and value is not None:
             value = str(value).lower()
@@ -166,10 +177,33 @@ def update_user(user_id: int, body: UserUpdate, db: DbSession, admin: HrUser):
     return _user_dict(user)
 
 
+@router.post("/users/{user_id}/archive", status_code=204)
+def archive_user(user_id: int, db: DbSession, admin: HrUser):
+    """Remove biometric data while preserving the user's identity and attendance history."""
+    user = _get_user(db, user_id)
+    if user.archived_at is not None:
+        raise HTTPException(status_code=409, detail="User is already archived")
+
+    delete_photo(user_id)
+    user.embedding = None
+    user.is_active = False
+    user.archived_at = utcnow()
+    add_audit_event(
+        db,
+        _audit_actor(db, admin.id),
+        "user.archived",
+        "user",
+        user.id,
+    )
+    db.commit()
+    return Response(status_code=204)
+
+
 @router.delete("/users/{user_id}", status_code=204)
 def delete_user(user_id: int, db: DbSession, admin: HrUser):
     """Permanently delete a user, their face embedding and their attendance history."""
     user = _get_user(db, user_id)
+    delete_photo(user_id)
     add_audit_event(
         db,
         _audit_actor(db, admin.id),
@@ -179,7 +213,6 @@ def delete_user(user_id: int, db: DbSession, admin: HrUser):
     )
     db.delete(user)
     db.commit()
-    delete_photo(user_id)
     return Response(status_code=204)
 
 

@@ -1,5 +1,6 @@
 cd D:\projekt\FaceTrack_Pro
 .\venv\Scripts\Activate.ps1
+alembic upgrade head
 python -m uvicorn app.main:app --reload
 
 
@@ -8,4 +9,5 @@ python -m uvicorn app.main:app --reload
 
 
 cd D:\projekt\FaceTrack_Pro
+.\venv\Scripts\alembic.exe upgrade head
 .\venv\Scripts\python.exe -m uvicorn app.main:app --reload

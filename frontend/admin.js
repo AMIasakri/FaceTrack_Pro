@@ -342,10 +342,11 @@
           <tr><td>${u.has_photo && canViewPhotos ? `<button class="photo-button" type="button" data-photo="${u.id}" aria-label="View registration photo for ${FT.esc(u.name)}"><img class="avatar" data-photo="${u.id}" alt=""></button>` : '<span class="avatar" aria-label="No photo">–</span>'}</td>
           <td>${FT.esc(u.name)}</td><td>${FT.esc(u.email || '-')}</td>
           <td>${FT.esc(u.employee_id || '-')}</td>
-          <td>${u.is_active ? '<span class="badge active">Active</span>' : '<span class="badge pending">Pending / disabled</span>'}</td>
+          <td>${u.is_archived ? '<span class="badge">Archived</span>' : u.is_active ? '<span class="badge active">Active</span>' : '<span class="badge pending">Pending / disabled</span>'}</td>
           <td>${FT.esc(FT.time(u.created_at))}</td>
           <td class="actions">${canManage ? `
-            <button class="btn small" data-act="toggle" data-id="${u.id}" data-active="${u.is_active}">${u.is_active ? 'Disable' : 'Approve'}</button>
+            ${u.is_archived ? '' : `<button class="btn small" data-act="toggle" data-id="${u.id}" data-active="${u.is_active}">${u.is_active ? 'Disable' : 'Approve'}</button>
+            <button class="btn small" data-act="archive" data-id="${u.id}" data-name="${FT.esc(u.name)}">Archive</button>`}
             <button class="btn small danger" data-act="delete" data-id="${u.id}" data-name="${FT.esc(u.name)}">Delete</button>
           ` : ''}</td></tr>`).join('');
         $('userTable').innerHTML = `<table><thead><tr><th>Photo</th><th>Name</th><th>E-mail</th><th>Employee ID</th><th>Status</th><th>Registered</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
@@ -500,7 +501,12 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ is_active: button.dataset.active !== 'true' }),
         });
-      } else if (confirm(`Delete "${button.dataset.name}" with their face data and attendance history? This cannot be undone.`)) {
+      } else if (button.dataset.act === 'archive') {
+        if (!confirm(`Archive "${button.dataset.name}"? Their face template and photo will be removed; identity and attendance history will be kept.`)) return;
+        await api(`/api/v1/admin/users/${id}/archive`, { method: 'POST' });
+        forgetPhoto(Number(id));
+        FT.banner($('userMessage'), 'ok', 'User archived; face data removed and attendance history retained.');
+      } else if (button.dataset.act === 'delete' && confirm(`Permanently delete "${button.dataset.name}", including their attendance history? This cannot be undone.`)) {
         await api(`/api/v1/admin/users/${id}`, { method: 'DELETE' });
         forgetPhoto(Number(id));
         FT.banner($('userMessage'), 'ok', 'User and associated data deleted.');
