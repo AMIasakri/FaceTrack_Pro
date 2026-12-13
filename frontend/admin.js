@@ -11,6 +11,8 @@
     attendanceRequest: 0,
     overviewRequest: 0,
     usersRequest: 0,
+    calendarRequest: 0,
+    calendarMonth: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
   };
   let token = sessionStorage.getItem('ft_token');
   let modalReturnFocus = null;
@@ -45,6 +47,7 @@
       button.classList.toggle(
         'hidden',
         (name === 'management' && admin.role !== 'owner')
+          || (name === 'calendar' && admin.role === 'auditor')
           || (admin.must_change_password && name !== 'account'),
       );
     });
@@ -68,7 +71,7 @@
       tab.setAttribute('aria-selected', String(active));
       tab.tabIndex = active ? 0 : -1;
     });
-    ['overview', 'attendance', 'users', 'account', 'management'].forEach((tabName) => {
+    ['overview', 'attendance', 'users', 'calendar', 'account', 'management'].forEach((tabName) => {
       const panel = $('tab-' + tabName);
       const active = tabName === name;
       panel.classList.toggle('hidden', !active);
@@ -80,6 +83,7 @@
         overview: loadOverview,
         attendance: loadAttendance,
         users: loadUsers,
+        calendar: loadCalendar,
         management: loadManagement,
       })[name]?.();
     }
@@ -369,6 +373,261 @@
     $('uStatus').value = 'all';
     $('userMessage').classList.add('hidden');
     loadUsers(1);
+  });
+
+  // ----------------------------------------------------------- calendar
+  const calendarGridWeekdays = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+  const pythonWeekdayOrder = [5, 6, 0, 1, 2, 3, 4];
+  const employeeOptions = new Map();
+  let selectedEmployeeId = null;
+  let employeeSearchRequest = 0;
+
+  function localDateKey(date) {
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  }
+
+  function parseCalendarDate(value) {
+    const [year, month, day] = value.split('-').map(Number);
+    return new Date(year, month - 1, day);
+  }
+
+  function calendarScheduleText(settings) {
+    const days = pythonWeekdayOrder
+      .filter((weekday) => settings.work_days.includes(weekday))
+      .map((weekday) => calendarGridWeekdays[pythonWeekdayOrder.indexOf(weekday)]);
+    return `${days.join(', ')} · ${settings.start_time}–${settings.end_time}`;
+  }
+
+  function fillScheduleForm(settings) {
+    document.querySelectorAll('#calendarScheduleForm input[name="workDay"]').forEach((input) => {
+      input.checked = settings.work_days.includes(Number(input.value));
+    });
+    $('workStartTime').value = settings.start_time;
+    $('workEndTime').value = settings.end_time;
+  }
+
+  function renderCalendar(data) {
+    const monthStart = new Date(state.calendarMonth.getFullYear(), state.calendarMonth.getMonth(), 1);
+    const monthEnd = new Date(state.calendarMonth.getFullYear(), state.calendarMonth.getMonth() + 1, 0);
+    $('calendarMonth').textContent = new Intl.DateTimeFormat('en-US', {
+      month: 'long',
+      year: 'numeric',
+    }).format(monthStart);
+    $('calendarHours').textContent = `Working days / hours: ${calendarScheduleText(data.settings)} · ${data.timezone}`;
+    fillScheduleForm(data.settings);
+
+    const eventsByDate = new Map();
+    const addEvent = (day, event) => {
+      if (!eventsByDate.has(day)) eventsByDate.set(day, []);
+      eventsByDate.get(day).push(event);
+    };
+    data.holidays.forEach((holiday) => {
+      addEvent(holiday.holiday_date, { kind: 'holiday', label: holiday.name });
+    });
+    data.leaves.forEach((leave) => {
+      let day = parseCalendarDate(leave.start_date);
+      const lastDay = parseCalendarDate(leave.end_date);
+      while (day <= lastDay) {
+        addEvent(localDateKey(day), {
+          kind: 'leave',
+          label: leave.user_name,
+        });
+        day.setDate(day.getDate() + 1);
+      }
+    });
+
+    const gridStart = new Date(monthStart);
+    gridStart.setDate(gridStart.getDate() - ((gridStart.getDay() + 1) % 7));
+    const daysInGrid = Math.ceil((((monthStart.getDay() + 1) % 7) + monthEnd.getDate()) / 7) * 7;
+    const headers = `<div class="calendar-row" role="row">${calendarGridWeekdays.map((day) => `
+      <div class="calendar-weekday" role="columnheader">${day.slice(0, 3)}</div>`).join('')}</div>`;
+    const cells = Array.from({ length: daysInGrid }, (_unused, index) => {
+      const day = new Date(gridStart);
+      day.setDate(gridStart.getDate() + index);
+      const key = localDateKey(day);
+      const events = eventsByDate.get(key) || [];
+      const weekday = (day.getDay() + 6) % 7;
+      const classes = [
+        'calendar-day',
+        day.getMonth() === monthStart.getMonth() ? '' : 'other-month',
+        key === localDateKey(new Date()) ? 'today' : '',
+        data.settings.work_days.includes(weekday) ? 'working-day' : '',
+      ].filter(Boolean).join(' ');
+      const visibleEvents = events.slice(0, 2).map((event) => `
+        <span class="calendar-event ${event.kind}" title="${FT.esc(event.label)}">${FT.esc(event.label)}</span>`).join('');
+      const more = events.length > 2
+        ? `<span class="calendar-more">+${events.length - 2} more</span>`
+        : '';
+      return `<div class="${classes}" role="gridcell" aria-label="${key}${events.length ? `, ${events.length} calendar events` : ''}">
+        <span class="calendar-date">${day.getDate()}</span>${visibleEvents}${more}</div>`;
+    });
+    const weeks = Array.from({ length: daysInGrid / 7 }, (_unused, week) => `
+      <div class="calendar-row" role="row">${cells.slice(week * 7, week * 7 + 7).join('')}</div>`).join('');
+    $('calendarGrid').innerHTML = `${headers}${weeks}`;
+
+    const rows = [
+      ...data.leaves.map((leave) => ({
+        id: leave.id,
+        kind: 'leave',
+        person: `${leave.user_name}${leave.employee_id ? ` · ${leave.employee_id}` : ''}`,
+        date: leave.start_date === leave.end_date
+          ? leave.start_date
+          : `${leave.start_date} – ${leave.end_date}`,
+      })),
+      ...data.holidays.map((holiday) => ({
+        id: holiday.id,
+        kind: 'holiday',
+        person: holiday.name,
+        date: holiday.holiday_date,
+      })),
+    ].sort((a, b) => a.date.localeCompare(b.date));
+    $('calendarEntries').innerHTML = rows.length
+      ? `<table><thead><tr><th>Type</th><th>Employee / event</th><th>Date</th>${state.admin.role === 'auditor' ? '' : '<th></th>'}</tr></thead><tbody>${
+        rows.map((row) => `<tr>
+          <td>${row.kind === 'leave' ? 'Leave' : 'Company holiday'}</td>
+          <td>${FT.esc(row.person)}</td><td>${FT.esc(row.date)}</td>
+          ${state.admin.role === 'auditor' ? '' : `<td class="actions"><button class="btn small danger" data-calendar-delete="${row.kind}" data-id="${row.id}">Remove</button></td>`}
+        </tr>`).join('')
+      }</tbody></table>`
+      : '<div class="empty">No leave or holidays for this month.</div>';
+  }
+
+  async function loadCalendar() {
+    const requestId = ++state.calendarRequest;
+    const year = state.calendarMonth.getFullYear();
+    const month = state.calendarMonth.getMonth();
+    const startDate = localDateKey(new Date(year, month, 1));
+    const endDate = localDateKey(new Date(year, month + 1, 0));
+    $('calendarMessage').classList.add('hidden');
+    $('calendarGrid').setAttribute('aria-busy', 'true');
+    try {
+      const data = await api(`/api/v1/admin/calendar?start_date=${startDate}&end_date=${endDate}`);
+      if (requestId === state.calendarRequest) renderCalendar(data);
+    } catch (error) {
+      if (requestId === state.calendarRequest) {
+        FT.banner($('calendarMessage'), 'err', `Could not load the company calendar: ${error.message}`);
+      }
+    } finally {
+      if (requestId === state.calendarRequest) $('calendarGrid').setAttribute('aria-busy', 'false');
+    }
+  }
+
+  $('calendarPrev').addEventListener('click', () => {
+    state.calendarMonth.setMonth(state.calendarMonth.getMonth() - 1);
+    loadCalendar();
+  });
+  $('calendarNext').addEventListener('click', () => {
+    state.calendarMonth.setMonth(state.calendarMonth.getMonth() + 1);
+    loadCalendar();
+  });
+  $('calendarToday').addEventListener('click', () => {
+    state.calendarMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+    loadCalendar();
+  });
+
+  $('leaveEmployeeSearch').addEventListener('input', async (event) => {
+    const query = event.target.value.trim();
+    selectedEmployeeId = employeeOptions.has(query) ? employeeOptions.get(query) : null;
+    const requestId = ++employeeSearchRequest;
+    if (query.length < 2 || selectedEmployeeId !== null) return;
+    try {
+      const data = await api(`/api/v1/admin/calendar/employees?q=${encodeURIComponent(query)}`);
+      if (requestId !== employeeSearchRequest) return;
+      employeeOptions.clear();
+      $('calendarEmployeeOptions').replaceChildren();
+      data.employees.forEach((employee) => {
+        const label = `${employee.name}${employee.employee_id ? ` · ${employee.employee_id}` : ''} (#${employee.id})`;
+        employeeOptions.set(label, employee.id);
+        const option = document.createElement('option');
+        option.value = label;
+        $('calendarEmployeeOptions').append(option);
+      });
+    } catch (error) {
+      FT.banner($('calendarMessage'), 'err', `Could not search employees: ${error.message}`);
+    }
+  });
+
+  $('leaveForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const employeeId = selectedEmployeeId;
+    if (!employeeId) {
+      FT.banner($('calendarMessage'), 'err', 'Select an employee from the search suggestions.');
+      return;
+    }
+    try {
+      await api('/api/v1/admin/calendar/leaves', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          user_id: employeeId,
+          start_date: $('leaveStart').value,
+          end_date: $('leaveEnd').value,
+        }),
+      });
+      $('leaveForm').reset();
+      selectedEmployeeId = null;
+      FT.banner($('calendarMessage'), 'ok', 'Approved leave added to the company calendar.');
+      loadCalendar();
+    } catch (error) {
+      FT.banner($('calendarMessage'), 'err', error.message);
+    }
+  });
+
+  $('holidayForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    try {
+      await api('/api/v1/admin/calendar/holidays', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          holiday_date: $('holidayDate').value,
+          name: $('holidayName').value,
+        }),
+      });
+      $('holidayForm').reset();
+      FT.banner($('calendarMessage'), 'ok', 'Company holiday added to the calendar.');
+      loadCalendar();
+    } catch (error) {
+      FT.banner($('calendarMessage'), 'err', error.message);
+    }
+  });
+
+  $('calendarScheduleForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const workDays = [...document.querySelectorAll('#calendarScheduleForm input[name="workDay"]:checked')]
+      .map((input) => Number(input.value));
+    try {
+      await api('/api/v1/admin/calendar/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          work_days: workDays,
+          start_time: $('workStartTime').value,
+          end_time: $('workEndTime').value,
+        }),
+      });
+      FT.banner($('calendarMessage'), 'ok', 'Company work schedule saved.');
+      loadCalendar();
+    } catch (error) {
+      FT.banner($('calendarMessage'), 'err', error.message);
+    }
+  });
+
+  $('calendarEntries').addEventListener('click', async (event) => {
+    const button = event.target.closest('button[data-calendar-delete]');
+    if (!button) return;
+    const kind = button.dataset.calendarDelete;
+    const label = kind === 'leave' ? 'leave entry' : 'company holiday';
+    if (!confirm(`Remove this ${label} from the company calendar?`)) return;
+    try {
+      await api(`/api/v1/admin/calendar/${kind === 'leave' ? 'leaves' : 'holidays'}/${button.dataset.id}`, {
+        method: 'DELETE',
+      });
+      FT.banner($('calendarMessage'), 'ok', `${label[0].toUpperCase()}${label.slice(1)} removed.`);
+      loadCalendar();
+    } catch (error) {
+      FT.banner($('calendarMessage'), 'err', error.message);
+    }
   });
 
   // ------------------------------------------------------------- photos

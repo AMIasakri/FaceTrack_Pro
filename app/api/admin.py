@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.deps import DbSession, HrUser, OwnerUser, StaffUser, require_admin
+from app.config import settings
 from app.core.security import hash_password
 from app.core.time_utils import local_day_bounds, local_today, to_iso, to_local, utcnow
 from app.models.admin_account import AdminAccount, AuditLog
@@ -115,6 +116,7 @@ def get_calendar(
     ).all()
     return {
         "settings": _calendar_settings_dict(db.get(CalendarSettings, 1)),
+        "timezone": settings.TIMEZONE,
         "leaves": [
             {
                 "id": leave.id,
@@ -213,6 +215,8 @@ def create_employee_leave(
     user = _get_user(db, body.user_id)
     if user.archived_at is not None:
         raise HTTPException(status_code=409, detail="Archived employees cannot receive new leave")
+    if not user.is_active:
+        raise HTTPException(status_code=409, detail="Inactive employees cannot receive new leave")
     overlap = db.scalar(
         select(EmployeeLeave.id).where(
             EmployeeLeave.user_id == user.id,

@@ -47,6 +47,7 @@
         <button id="tabButton-overview" type="button" role="tab" aria-controls="tab-overview" aria-selected="true" tabindex="0" data-tab="overview" class="active">Overview</button>
         <button id="tabButton-attendance" type="button" role="tab" aria-controls="tab-attendance" aria-selected="false" tabindex="-1" data-tab="attendance">Attendance</button>
         <button id="tabButton-users" type="button" role="tab" aria-controls="tab-users" aria-selected="false" tabindex="-1" data-tab="users">Users <span class="badge pending hidden" id="pendingBadge"></span></button>
+        <button id="tabButton-calendar" type="button" role="tab" aria-controls="tab-calendar" aria-selected="false" tabindex="-1" data-tab="calendar">Calendar</button>
         <button id="tabButton-account" type="button" role="tab" aria-controls="tab-account" aria-selected="false" tabindex="-1" data-tab="account">My account</button>
         <button id="tabButton-management" type="button" role="tab" aria-controls="tab-management" aria-selected="false" tabindex="-1" data-tab="management" class="hidden">Administration</button>
       </div>
@@ -96,6 +97,73 @@
           <div class="banner hidden" id="userMessage" role="status" aria-live="polite"></div>
           <div class="table-wrap mt" id="userTable"></div>
           <div class="pager" id="userPager"></div>
+        </div>
+      </section>
+
+      <section id="tab-calendar" class="hidden" role="tabpanel" aria-labelledby="tabButton-calendar" tabindex="0">
+        <div class="banner hidden" id="calendarMessage" role="status" aria-live="polite"></div>
+        <div class="card">
+          <div class="toolbar">
+            <div>
+              <h2>Company calendar</h2>
+              <p class="muted">Approved employee leave and company holidays. Dates use the company timezone.</p>
+            </div>
+            <div class="calendar-controls">
+              <button class="btn small" id="calendarPrev" type="button" aria-label="Previous month">←</button>
+              <strong id="calendarMonth"></strong>
+              <button class="btn small" id="calendarNext" type="button" aria-label="Next month">→</button>
+              <button class="btn small" id="calendarToday" type="button">Today</button>
+            </div>
+          </div>
+          <div class="calendar-grid mt" id="calendarGrid" role="grid" aria-label="Company calendar"></div>
+          <div class="calendar-legend">
+            <span><i class="legend-dot leave"></i>Employee leave</span>
+            <span><i class="legend-dot holiday"></i>Company holiday</span>
+            <span class="muted" id="calendarHours"></span>
+          </div>
+          <div class="table-wrap mt" id="calendarEntries"></div>
+        </div>
+        <div class="grid two mt" id="calendarManagement">
+          <div class="card">
+            <h2>Add employee leave</h2>
+            <p class="muted">HR enters approved leave dates. Do not enter medical or other sensitive reasons.</p>
+            <form id="leaveForm">
+              <label for="leaveEmployeeSearch">Employee</label>
+              <input type="text" id="leaveEmployeeSearch" list="calendarEmployeeOptions" autocomplete="off" required minlength="2" placeholder="Search by name, e-mail or employee ID">
+              <datalist id="calendarEmployeeOptions"></datalist>
+              <label for="leaveStart">First day</label><input type="date" id="leaveStart" required>
+              <label for="leaveEnd">Last day</label><input type="date" id="leaveEnd" required>
+              <button class="btn primary mt" type="submit">Add leave</button>
+            </form>
+          </div>
+          <div class="card">
+            <h2>Add company holiday</h2>
+            <form id="holidayForm">
+              <label for="holidayDate">Date</label><input type="date" id="holidayDate" required>
+              <label for="holidayName">Holiday name</label><input type="text" id="holidayName" required minlength="2" maxlength="100">
+              <button class="btn primary mt" type="submit">Add holiday</button>
+            </form>
+            <hr>
+            <h2>Work schedule</h2>
+            <p class="muted">This company-wide schedule is used for calendar display and future attendance rules.</p>
+            <form id="calendarScheduleForm">
+              <fieldset class="workday-options">
+                <legend>Working days</legend>
+                <label><input type="checkbox" name="workDay" value="5"> Saturday</label>
+                <label><input type="checkbox" name="workDay" value="6"> Sunday</label>
+                <label><input type="checkbox" name="workDay" value="0"> Monday</label>
+                <label><input type="checkbox" name="workDay" value="1"> Tuesday</label>
+                <label><input type="checkbox" name="workDay" value="2"> Wednesday</label>
+                <label><input type="checkbox" name="workDay" value="3"> Thursday</label>
+                <label><input type="checkbox" name="workDay" value="4"> Friday</label>
+              </fieldset>
+              <div class="row">
+                <div><label for="workStartTime">Start time</label><input type="time" id="workStartTime" required></div>
+                <div><label for="workEndTime">End time</label><input type="time" id="workEndTime" required></div>
+              </div>
+              <button class="btn primary mt" type="submit">Save schedule</button>
+            </form>
+          </div>
         </div>
       </section>
 

@@ -106,6 +106,14 @@ To recover an Owner account from a trusted machine, run
 `python scripts/reset_admin_password.py owner@company.example` after configuring the production
 `DATABASE_URL`; the command prompts for a new password and revokes existing sessions.
 
+### Company calendar
+
+Owners and HR staff can use the **Calendar** tab to enter approved leave date ranges for individual
+active employees, maintain company holidays, and edit the weekly schedule. The default work week is
+Saturday through Wednesday, 08:00–14:00 in the configured `TIMEZONE`. Leave records intentionally
+do not collect a reason. The calendar records dates only; it does not yet calculate absences,
+penalties, or automatic account archiving.
+
 ## 🔌 API (admin endpoints need `Authorization: Bearer <token>`)
 
 | Method | Path | |
@@ -122,6 +130,12 @@ To recover an Owner account from a trusted machine, run
 | GET / POST | `/api/v1/admin/admin-accounts` | Owner-only administrator account management |
 | PATCH | `/api/v1/admin/admin-accounts/{id}` | Enable, disable or change an administrator role |
 | GET | `/api/v1/admin/audit-logs` | Owner-only audit history |
+| GET | `/api/v1/admin/calendar` | HR-only leave and holiday entries for a date range |
+| PUT | `/api/v1/admin/calendar/settings` | Update company work days and hours |
+| POST | `/api/v1/admin/calendar/leaves` | Add an HR-managed employee leave entry |
+| DELETE | `/api/v1/admin/calendar/leaves/{id}` | Remove an employee leave entry |
+| POST | `/api/v1/admin/calendar/holidays` | Add a company holiday |
+| DELETE | `/api/v1/admin/calendar/holidays/{id}` | Remove a company holiday |
 | POST | `/api/v1/auth/password` | Change password; invalidates previous tokens |
 | WS | `/ws/liveness`, `/ws/recognize?check_type=check_in\|check_out` | Camera sessions |
 
@@ -238,8 +252,12 @@ before routing production kiosks to PostgreSQL.
 app/
   api/        auth, signup, admin, ws_session (shared), liveness_ws, recognize_ws, deps
   core/       face_recognition, liveness, security, time_utils
+  models/     users, attendance, admins, company calendar
   services/   matching, attendance, enrollment, admin accounts
-  models/ schemas/ db/ config.py main.py
+  schemas/    API request and response schemas
+  db/         database connection and sessions
+  config.py   environment-based application settings
+  main.py     FastAPI application
 frontend/     index, login (check-in), signup, admin  + styles.css, common.js, liveness-client.js
 migrations/   Alembic schema history
 tests/        tests          scripts/  CLI tools      docker/  Dockerfile + compose

@@ -66,7 +66,7 @@ a:hover { text-decoration: underline; }
 .btn.small { padding: 5px 10px; font-size: .85rem; }
 .btn.block { width: 100%; }
 label { display: block; font-weight: 600; font-size: .9rem; margin: 12px 0 5px; }
-input[type=text], input[type=email], input[type=password], input[type=date], select {
+input[type=text], input[type=email], input[type=password], input[type=date], input[type=time], select {
   width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border);
   background: var(--bg); color: var(--text); font: inherit;
 }
@@ -152,6 +152,31 @@ img.avatar { cursor: zoom-in; }
 .modal-card { max-width: 440px; max-height: calc(100vh - 32px); width: 100%; overflow-y: auto; text-align: center; }
 .modal-photo { display: block; width: 100%; max-height: 60vh; object-fit: contain; border-radius: 10px; background: #000; }
 
+/* Company calendar */
+.calendar-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.calendar-controls strong { min-width: 130px; text-align: center; }
+.calendar-grid { display: grid; gap: 4px; }
+.calendar-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.calendar-weekday { padding: 8px 4px; text-align: center; color: var(--muted); font-size: .82rem; font-weight: 700; }
+.calendar-day { min-width: 0; min-height: 104px; padding: 7px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg); }
+.calendar-day.other-month { opacity: .48; }
+.calendar-day.today { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+.calendar-day:not(.working-day) { background: var(--card); }
+.calendar-date { display: block; margin-bottom: 5px; font-size: .85rem; font-weight: 700; }
+.calendar-event { display: block; overflow: hidden; margin-top: 3px; padding: 2px 5px; border-radius: 5px; font-size: .72rem; text-overflow: ellipsis; white-space: nowrap; }
+.calendar-event.leave { background: var(--primary-soft); color: var(--primary); }
+.calendar-event.holiday { background: var(--warn-soft); color: var(--warn); }
+.calendar-more { display: block; margin-top: 3px; color: var(--muted); font-size: .7rem; }
+.calendar-legend { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 12px; font-size: .82rem; }
+.calendar-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.legend-dot { width: 10px; height: 10px; border-radius: 50%; }
+.legend-dot.leave { background: var(--primary); }
+.legend-dot.holiday { background: var(--warn); }
+.workday-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px 12px; margin: 12px 0; border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+.workday-options legend { padding: 0 5px; font-weight: 700; font-size: .9rem; }
+.workday-options label { display: flex; align-items: center; gap: 7px; margin: 0; font-weight: 500; }
+.workday-options input { accent-color: var(--primary); }
+
 @media (max-width: 640px) {
   .container { padding: 16px 12px 32px; }
   .card { padding: 16px; }
@@ -165,6 +190,10 @@ img.avatar { cursor: zoom-in; }
   .row .btn { flex: 1 1 auto; }
   .login-box { margin: 28px auto; }
   td.actions { flex-wrap: wrap; }
+  .calendar-day { min-height: 76px; padding: 4px; }
+  .calendar-event { font-size: .62rem; }
+  .calendar-weekday { font-size: .72rem; }
+  .calendar-controls { justify-content: flex-start; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -129,6 +129,13 @@ class CalendarSettingsUpdate(BaseModel):
             raise ValueError("Work days cannot contain duplicates")
         return sorted(value)
 
+    @field_validator("start_time", "end_time")
+    @classmethod
+    def _minute_precision(cls, value: time) -> time:
+        if value.second or value.microsecond:
+            raise ValueError("Work schedule times must use whole minutes")
+        return value
+
     @model_validator(mode="after")
     def _valid_work_hours(self):
         if self.end_time <= self.start_time:

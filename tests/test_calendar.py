@@ -14,6 +14,7 @@ def test_calendar_defaults_and_work_schedule_update(client, admin_headers, db):
         "start_time": "08:00",
         "end_time": "14:00",
     }
+    assert response.json()["timezone"] == "UTC"
 
     updated = client.put(
         "/api/v1/admin/calendar/settings",
@@ -45,6 +46,7 @@ def test_calendar_rejects_invalid_ranges_and_work_schedules(client, admin_header
         {"work_days": [5, 5], "start_time": "08:00", "end_time": "14:00"},
         {"work_days": [7], "start_time": "08:00", "end_time": "14:00"},
         {"work_days": [5], "start_time": "14:00", "end_time": "08:00"},
+        {"work_days": [5], "start_time": "08:00:30", "end_time": "14:00"},
     ):
         response = client.put(
             "/api/v1/admin/calendar/settings",
@@ -178,6 +180,16 @@ def test_calendar_is_hr_only_and_archived_users_cannot_receive_leave(
         ).status_code
         == 204
     )
+    response = client.post(
+        "/api/v1/admin/calendar/leaves",
+        headers=admin_headers,
+        json={"user_id": employee.id, "start_date": "2026-12-15", "end_date": "2026-12-17"},
+    )
+    assert response.status_code == 409
+
+
+def test_inactive_employee_cannot_receive_leave(client, admin_headers, make_user):
+    employee = make_user(active=False)
     response = client.post(
         "/api/v1/admin/calendar/leaves",
         headers=admin_headers,
