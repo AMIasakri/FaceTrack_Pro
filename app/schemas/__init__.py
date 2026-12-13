@@ -3,9 +3,10 @@ FaceTrack Pro - Pydantic request schemas.
 """
 
 import re
+from datetime import date, time
 from typing import Literal
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
 _EMPLOYEE_ID_RE = re.compile(r"^[A-Za-z0-9._\-/]{1,50}$")
 
@@ -85,3 +86,51 @@ class UserUpdate(BaseModel):
         return None if value is None else _clean_name(value)
 
     _employee_id = field_validator("employee_id")(_clean_employee_id)
+
+
+class EmployeeLeaveCreate(BaseModel):
+    user_id: int = Field(gt=0)
+    start_date: date
+    end_date: date
+
+    @model_validator(mode="after")
+    def _valid_range(self):
+        if self.end_date < self.start_date:
+            raise ValueError("End date must be on or after the start date")
+        if (self.end_date - self.start_date).days > 365:
+            raise ValueError("Leave period cannot exceed 366 calendar days")
+        return self
+
+
+class CompanyHolidayCreate(BaseModel):
+    holiday_date: date
+    name: str = Field(min_length=2, max_length=100)
+
+    @field_validator("name")
+    @classmethod
+    def _clean_holiday_name(cls, value: str) -> str:
+        value = " ".join(value.split())
+        if not 2 <= len(value) <= 100:
+            raise ValueError("Holiday name must be 2-100 characters")
+        return value
+
+
+class CalendarSettingsUpdate(BaseModel):
+    work_days: list[int] = Field(min_length=1, max_length=7)
+    start_time: time
+    end_time: time
+
+    @field_validator("work_days")
+    @classmethod
+    def _valid_work_days(cls, value: list[int]) -> list[int]:
+        if any(day < 0 or day > 6 for day in value):
+            raise ValueError("Work days must use weekday numbers from 0 to 6")
+        if len(set(value)) != len(value):
+            raise ValueError("Work days cannot contain duplicates")
+        return sorted(value)
+
+    @model_validator(mode="after")
+    def _valid_work_hours(self):
+        if self.end_time <= self.start_time:
+            raise ValueError("End time must be after start time")
+        return self

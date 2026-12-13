@@ -4,7 +4,7 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool
 
 from app.db.database import DATABASE_URL, Base
-from app.models import admin_account, attendance, user  # noqa: F401
+from app.models import admin_account, attendance, calendar, user  # noqa: F401
 
 config = context.config
 config.set_main_option("sqlalchemy.url", DATABASE_URL.replace("%", "%%"))
