@@ -2,6 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import settings
+from app.core.request_limits import client_ip
 from app.main import app
 
 
@@ -54,3 +55,14 @@ def test_non_debug_rate_limit_can_reject_requests(monkeypatch):
 
     assert first.status_code == 200
     assert second.status_code == 429
+
+
+def test_client_ip_uses_first_forwarded_address_only_when_proxy_headers_trusted(monkeypatch):
+    scope = {
+        "headers": [(b"x-forwarded-for", b"198.51.100.10, 10.0.0.2")],
+        "client": ("10.0.0.3", 123),
+    }
+    monkeypatch.setattr(settings, "TRUST_PROXY_HEADERS", True)
+    assert client_ip(scope) == "198.51.100.10"
+    monkeypatch.setattr(settings, "TRUST_PROXY_HEADERS", False)
+    assert client_ip(scope) == "10.0.0.3"

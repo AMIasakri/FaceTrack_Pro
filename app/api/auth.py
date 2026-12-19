@@ -7,6 +7,7 @@ from sqlalchemy import select
 
 from app.api.deps import AdminUser, DbSession
 from app.config import settings
+from app.core.request_limits import client_ip
 from app.core.security import create_access_token, hash_password, login_limiter, verify_password
 from app.core.time_utils import utcnow
 from app.models.admin_account import AdminAccount
@@ -20,7 +21,7 @@ _DUMMY_PASSWORD_HASH = hash_password("not-a-real-account-password")
 @router.post("/login")
 def login(body: LoginRequest, request: Request, db: DbSession):
     """Exchange admin credentials for a short-lived Bearer token."""
-    client = request.client.host if request.client else "unknown"
+    client = client_ip(request.scope)
     email = str(body.email).strip().lower()
     if login_limiter.is_blocked(client):
         raise HTTPException(status_code=429, detail="Too many failed attempts, try again later")

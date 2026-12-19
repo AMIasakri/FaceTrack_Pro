@@ -3,9 +3,13 @@
 import asyncio
 import time
 from collections import defaultdict, deque
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from typing import cast
+
+from redis.exceptions import RedisError
 
 from app.config import settings
+from app.core.redis_state import redis_client
 
 
 class FixedWindowLimiter:
@@ -31,14 +35,52 @@ class FixedWindowLimiter:
 limiter = FixedWindowLimiter()
 
 
-def _client_ip(scope: dict) -> str:
-    headers: dict[bytes, bytes] = {}
-    for item in scope.get("headers", []):
-        if len(item) == 2:
-            headers[bytes(item[0]).lower()] = bytes(item[1])
-    forwarded = headers.get(b"x-forwarded-for", b"").decode("latin-1").split(",")[-1].strip()
-    if forwarded:
-        return forwarded
+def _redis_allow(key: str, limit: int, window_seconds: int) -> bool:
+    client = redis_client()
+    if client is None:
+        return True
+    redis_key = f"facetrack:http_limit:{key}"
+    script = """
+local count = redis.call('ZCARD', KEYS[1])
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[1])
+count = redis.call('ZCARD', KEYS[1])
+if count >= tonumber(ARGV[2]) then
+    return 0
+end
+redis.call('ZADD', KEYS[1], ARGV[3], ARGV[4])
+redis.call('EXPIRE', KEYS[1], ARGV[5])
+return 1
+"""
+    try:
+        now = time.time()
+        cutoff = now - window_seconds
+        allowed = client.eval(
+            script,
+            1,
+            redis_key,
+            str(cutoff),
+            str(limit),
+            str(now),
+            str(time.time_ns()),
+            str(window_seconds),
+        )
+        return bool(int(cast(str, allowed)))
+    except RedisError:
+        return False
+
+
+def client_ip(scope: Mapping[str, object]) -> str:
+    if settings.TRUST_PROXY_HEADERS:
+        headers: dict[bytes, bytes] = {}
+        raw_headers = scope.get("headers", [])
+        if not isinstance(raw_headers, list | tuple):
+            raw_headers = []
+        for item in raw_headers:
+            if len(item) == 2:
+                headers[bytes(item[0]).lower()] = bytes(item[1])
+        forwarded = headers.get(b"x-forwarded-for", b"").decode("latin-1").split(",")[0].strip()
+        if forwarded:
+            return forwarded
     client = scope.get("client")
     if isinstance(client, list | tuple) and client:
         return str(client[0])
@@ -63,13 +105,22 @@ class RequestProtectionMiddleware:
             return
 
         path = scope.get("path", "")
-        ip = _client_ip(scope)
+        ip = client_ip(scope)
         route_limit = (
             settings.LOGIN_REQUESTS_PER_WINDOW
             if path == "/api/v1/auth/login"
             else settings.HTTP_REQUESTS_PER_WINDOW
         )
-        if not await limiter.allow(f"{ip}:{path}", route_limit, settings.RATE_LIMIT_WINDOW_SECONDS):
+        redis_allowed = await asyncio.to_thread(
+            _redis_allow,
+            f"{ip}:{path}",
+            route_limit,
+            settings.RATE_LIMIT_WINDOW_SECONDS,
+        )
+        in_process_allowed = await limiter.allow(
+            f"{ip}:{path}", route_limit, settings.RATE_LIMIT_WINDOW_SECONDS
+        )
+        if not redis_allowed or not in_process_allowed:
             status, response_headers, body = _json_response(429, "Too many requests")
             await send(
                 {"type": "http.response.start", "status": status, "headers": response_headers}

@@ -86,6 +86,7 @@ class Settings(BaseSettings):
 
     # === Abuse protection and capacity ===
     ENFORCE_RATE_LIMITS: bool = Field(default=True)
+    TRUST_PROXY_HEADERS: bool = Field(default=True)
     HTTP_REQUESTS_PER_WINDOW: int = Field(default=300)
     LOGIN_REQUESTS_PER_WINDOW: int = Field(default=20)
     RATE_LIMIT_WINDOW_SECONDS: int = Field(default=60)
