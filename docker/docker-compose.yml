@@ -74,6 +74,50 @@ services:
     command: ["sh", "-c", "alembic upgrade head && python -m uvicorn app.main:app --host 0.0.0.0 --port 8000"]
     restart: unless-stopped
 
+  restore:
+    profiles: ["restore"]
+    build:
+      context: ..
+      dockerfile: docker/Backup.Dockerfile
+    environment:
+      DATABASE_URL: postgresql+psycopg://facetrack:${POSTGRES_PASSWORD}@db:5432/facetrack
+    user: "${BACKUP_UID:-1000}:${BACKUP_GID:-1000}"
+    volumes:
+      - ../secrets/backup.key:/run/secrets/backup_key:ro
+      - ../data/faces:/app/data/faces
+      - ../backups:/app/backups:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
+  backup:
+    profiles: ["backup"]
+    build:
+      context: ..
+      dockerfile: docker/Backup.Dockerfile
+    environment:
+      DATABASE_URL: postgresql+psycopg://facetrack:${POSTGRES_PASSWORD}@db:5432/facetrack
+      TIMEZONE: ${TIMEZONE:-Asia/Tehran}
+    user: "${BACKUP_UID:-1000}:${BACKUP_GID:-1000}"
+    volumes:
+      - ../secrets/backup.key:/run/secrets/backup_key:ro
+      - ../data/faces:/app/data/faces:ro
+      - ../backups:/app/backups
+    depends_on:
+      db:
+        condition: service_healthy
+    command:
+      - scripts/schedule_backups.py
+      - --key-file
+      - /run/secrets/backup_key
+      - --photos-dir
+      - /app/data/faces
+      - --retention-days
+      - "90"
+      - --timezone
+      - ${TIMEZONE:-Asia/Tehran}
+    restart: unless-stopped
+
 volumes:
   postgres_data:
   caddy_data:

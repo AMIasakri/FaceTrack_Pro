@@ -183,22 +183,57 @@ The Compose file publishes only the proxy on the selected host address. This con
 needs validation on the company's server, including DNS, certificate trust, firewall rules, and
 camera access from the actual kiosk browsers.
 
-## 💾 PostgreSQL backups
+## 💾 Encrypted database and photo backups
 
-Create a compressed PostgreSQL backup and keep the newest 14 copies:
+Backups contain the PostgreSQL database and registration photos, encrypted together with
+AES-256-GCM. The Compose backup service schedules a run at midnight in `TIMEZONE`, retains encrypted
+archives for 90 days, and does not store the encryption key in the archive or repository.
 
-```bash
-python scripts/backup_database.py
-```
-
-Restore only after stopping writes and taking a fresh backup:
+Generate the key once and place it in a protected location outside the repository:
 
 ```bash
-python scripts/restore_database.py backups/facetrack-YYYYMMDD-HHMMSS.dump --confirm RESTORE
+python scripts/create_backup_key.py /secure/facetrack/backup.key
+install -d -m 700 secrets backups
+install -m 600 /secure/facetrack/backup.key secrets/backup.key
 ```
 
-Backups are stored in `backups/`, which is ignored by Git. Copy backups to an encrypted off-host
-location and test restore regularly; this script never bypasses the explicit `RESTORE` confirmation.
+The key is exactly 32 random bytes. Copy it to `secrets/backup.key` for Compose and restrict its file
+permissions to its owner (`chmod 600` on Linux). Configure `BACKUP_UID` and `BACKUP_GID` in `.env`
+to match the key and backup-directory owner when using Compose, and keep a protected offline copy.
+**Losing the key makes every backup unrecoverable.** The application container does not receive the
+key.
+
+With Docker Compose, install the key at `secrets/backup.key`, then start the scheduler profile:
+
+```bash
+docker compose -f docker/docker-compose.yml --env-file .env --profile backup up -d --build
+```
+
+The backup service reads `data/faces` and writes encrypted archives to `backups/`. For a manual
+backup outside Compose, provide a PostgreSQL `DATABASE_URL` and the key:
+
+```bash
+DATABASE_URL="postgresql+psycopg://user:DB_PASSWORD@db:5432/facetrack" \
+  python scripts/backup_database.py --key-file /secure/facetrack/backup.key
+```
+
+Restore only after stopping application writes and taking a fresh backup. For a Compose restore,
+keep the healthy database running, stop the application and scheduler, then run the one-off backup
+image with read/write photo access:
+
+```bash
+docker compose -f docker/docker-compose.yml --env-file .env stop facetrack backup
+docker compose -f docker/docker-compose.yml --env-file .env --profile restore run --rm \
+  restore scripts/restore_database.py \
+  /app/backups/facetrack-YYYYMMDD-HHMMSS-ffffff.ftbak \
+  --key-file /run/secrets/backup_key --photos-dir /app/data/faces --confirm RESTORE
+docker compose -f docker/docker-compose.yml --env-file .env start facetrack backup
+```
+
+The restore validates the encryption authentication tag and archive paths before it replaces the
+database, and stages photos before swapping them into place. Store archives off-host as well, and
+perform a real restore drill before relying on backups in production. Linux hosts must set
+`BACKUP_UID` and `BACKUP_GID` to an account that can read the key and photos and write `backups/`.
 
 ## 🔄 SQLite to PostgreSQL migration
 

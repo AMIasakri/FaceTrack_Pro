@@ -11,6 +11,7 @@ sqlalchemy==2.0.36
 
 # === Auth ===
 PyJWT==2.10.1
+cryptography>=44,<47
 
 # === Validation / settings ===
 pydantic==2.10.3

@@ -9,6 +9,8 @@ env/
 
 # === Data (مهم!) ===
 data/
+secrets/
+backups/
 *.db
 *.sqlite
 *.sqlite3
