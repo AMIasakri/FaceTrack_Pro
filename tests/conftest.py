@@ -24,6 +24,7 @@ os.environ.update(
         "FACE_SIMILARITY_THRESHOLD": "0.5",
         "ATTENDANCE_COOLDOWN_MINUTES": "5",
         "LOGIN_MAX_ATTEMPTS": "5",
+        "REQUIRE_PRIVILEGED_MFA": "false",
     }
 )
 

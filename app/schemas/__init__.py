@@ -32,6 +32,18 @@ def _clean_employee_id(value: str | None) -> str | None:
 class LoginRequest(BaseModel):
     email: str = Field(min_length=3, max_length=255)
     password: str = Field(min_length=1, max_length=256)
+    mfa_code: str | None = Field(default=None, min_length=6, max_length=6)
+
+
+class MfaSetupRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=255)
+    password: str = Field(min_length=1, max_length=256)
+
+
+class MfaConfirmRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=255)
+    password: str = Field(min_length=1, max_length=256)
+    code: str = Field(min_length=6, max_length=6)
 
 
 class AdminCreate(BaseModel):

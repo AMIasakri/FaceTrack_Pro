@@ -147,17 +147,63 @@
       const data = await FT.json('/api/v1/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: $('loginEmail').value, password: $('loginPassword').value }),
+        body: JSON.stringify({
+          email: $('loginEmail').value,
+          password: $('loginPassword').value,
+          mfa_code: $('loginMfaCode').value || null,
+        }),
       });
       token = data.access_token;
       sessionStorage.setItem('ft_token', token);
       $('loginPassword').value = '';
       showApp(data.admin);
     } catch (error) {
+      if (error.message === 'MFA_SETUP_REQUIRED') {
+        try {
+          const setup = await FT.json('/api/v1/auth/mfa/setup', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              email: $('loginEmail').value,
+              password: $('loginPassword').value,
+            }),
+          });
+          $('mfaSecret').value = setup.secret;
+          $('mfaSetupPanel').classList.remove('hidden');
+          FT.banner(
+            $('loginError'),
+            'ok',
+            'Add the secret to your authenticator app, then enter the 6-digit code.',
+          );
+          return;
+        } catch (setupError) {
+          FT.banner($('loginError'), 'err', setupError.message);
+          return;
+        }
+      }
       FT.banner($('loginError'), 'err', error.message);
     } finally {
       submit.disabled = false;
       submit.textContent = 'Sign in';
+    }
+  });
+  $('mfaConfirm').addEventListener('click', async () => {
+    try {
+      await FT.json('/api/v1/auth/mfa/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: $('loginEmail').value,
+          password: $('loginPassword').value,
+          code: $('mfaSetupCode').value,
+        }),
+      });
+      $('loginMfaCode').value = $('mfaSetupCode').value;
+      $('mfaSetupPanel').classList.add('hidden');
+      FT.banner($('loginError'), 'ok', 'MFA enabled. Sign in again with the authenticator code.');
+      $('loginPassword').value = '';
+    } catch (error) {
+      FT.banner($('loginError'), 'err', error.message);
     }
   });
   $('logout').addEventListener('click', logout);

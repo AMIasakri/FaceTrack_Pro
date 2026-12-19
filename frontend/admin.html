@@ -28,8 +28,19 @@
           <input type="password" id="loginPassword" required autocomplete="current-password">
           <button class="btn small" type="button" data-toggle-password="loginPassword" aria-controls="loginPassword" aria-label="Show password" aria-pressed="false">Show</button>
         </div>
+        <label for="loginMfaCode">Authenticator code (required for MFA-enabled accounts)</label>
+        <input type="text" id="loginMfaCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}">
         <button class="btn primary block mt" id="loginSubmit" type="submit">Sign in</button>
       </form>
+      <div id="mfaSetupPanel" class="card mt hidden">
+        <h3>Set up privileged-account MFA</h3>
+        <p class="muted">Add this secret to an authenticator app, then enter the 6-digit code.</p>
+        <label for="mfaSecret">TOTP secret</label>
+        <input type="text" id="mfaSecret" readonly>
+        <label for="mfaSetupCode">Authenticator code</label>
+        <input type="text" id="mfaSetupCode" inputmode="numeric" maxlength="6" pattern="[0-9]{6}">
+        <button class="btn primary block mt" id="mfaConfirm" type="button">Enable MFA</button>
+      </div>
       <div class="banner hidden" id="loginError" role="status" aria-live="polite"></div>
     </section>
 
