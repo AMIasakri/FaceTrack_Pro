@@ -183,6 +183,11 @@ The Compose file publishes only the proxy on the selected host address. This con
 needs validation on the company's server, including DNS, certificate trust, firewall rules, and
 camera access from the actual kiosk browsers.
 
+Production Compose defaults to two application workers, PostgreSQL/Redis-backed coordination,
+bounded database pooling, per-IP HTTP limits, a 2 MB HTTP payload ceiling, and a configurable
+WebSocket session ceiling. Keep `DEBUG=False`, set `UVICORN_WORKERS` according to tested CPU/memory
+capacity, and enforce final proxy/TLS/firewall limits at the infrastructure boundary.
+
 ## 💾 Encrypted database and photo backups
 
 Backups contain the PostgreSQL database and registration photos, encrypted together with

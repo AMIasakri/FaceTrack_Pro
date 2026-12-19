@@ -19,6 +19,7 @@ from app.api import admin, auth, liveness_ws, recognize_ws
 from app.api import signup as signup_api
 from app.config import FRONTEND_DIR, LOGS_DIR, settings
 from app.core.redis_state import redis_client
+from app.core.request_limits import RequestProtectionMiddleware
 from app.db.database import engine, init_db
 
 logger = logging.getLogger("app")
@@ -81,6 +82,7 @@ app = FastAPI(
 )
 
 # === Middleware ===
+app.add_middleware(RequestProtectionMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins_list,

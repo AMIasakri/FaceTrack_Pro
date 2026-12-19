@@ -32,12 +32,18 @@ DATABASE_URL = _resolve_url(settings.DATABASE_URL)
 IS_SQLITE = DATABASE_URL.startswith("sqlite")
 
 # === Engine ===
-engine = create_engine(
-    DATABASE_URL,
-    connect_args={"check_same_thread": False} if IS_SQLITE else {},
-    pool_pre_ping=True,
-    echo=False,
-)
+engine_kwargs = {
+    "connect_args": {"check_same_thread": False} if IS_SQLITE else {},
+    "pool_pre_ping": True,
+    "echo": False,
+}
+if not IS_SQLITE:
+    engine_kwargs.update(
+        pool_size=settings.DB_POOL_SIZE,
+        max_overflow=settings.DB_MAX_OVERFLOW,
+        pool_recycle=settings.DB_POOL_RECYCLE_SECONDS,
+    )
+engine = create_engine(DATABASE_URL, **engine_kwargs)
 
 
 if IS_SQLITE:

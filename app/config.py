@@ -82,6 +82,20 @@ class Settings(BaseSettings):
     LIVENESS_SESSION_TIMEOUT: float = Field(default=30.0)  # seconds to finish all challenges
     MAX_ATTEMPTS_PER_CONNECTION: int = Field(default=5)
     MAX_FRAME_BYTES: int = Field(default=1_500_000)
+    MAX_WEBSOCKET_SESSIONS: int = Field(default=40)
+
+    # === Abuse protection and capacity ===
+    ENFORCE_RATE_LIMITS: bool = Field(default=True)
+    HTTP_REQUESTS_PER_WINDOW: int = Field(default=300)
+    LOGIN_REQUESTS_PER_WINDOW: int = Field(default=20)
+    RATE_LIMIT_WINDOW_SECONDS: int = Field(default=60)
+    HTTP_MAX_REQUEST_BYTES: int = Field(default=2_000_000)
+
+    # === Database capacity ===
+    DB_POOL_SIZE: int = Field(default=20)
+    DB_MAX_OVERFLOW: int = Field(default=20)
+    DB_POOL_RECYCLE_SECONDS: int = Field(default=1800)
+    UVICORN_WORKERS: int = Field(default=2)
 
     # === Attendance / Enrollment ===
     ATTENDANCE_COOLDOWN_MINUTES: int = Field(default=5)

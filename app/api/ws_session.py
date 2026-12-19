@@ -36,6 +36,8 @@ PROFILE_PHOTO_STABLE_FRAMES = 8
 PROFILE_PHOTO_MOTION_THRESHOLD = 2.5
 # status values after which the server closes the connection
 TERMINAL = {"success", "duplicate", "passed", "already_registered", "pending", "error"}
+_active_sessions = 0
+_sessions_lock = asyncio.Lock()
 
 # on_passed(embedding, frame) -> result dict (must contain "status" and "message")
 OnPassed = Callable[[np.ndarray, np.ndarray], Awaitable[dict]]
@@ -107,7 +109,19 @@ async def run_session(
     if not origin_allowed(websocket):
         await websocket.close(code=1008)
         return
-    await websocket.accept()
+    global _active_sessions
+    async with _sessions_lock:
+        if _active_sessions >= settings.MAX_WEBSOCKET_SESSIONS:
+            await websocket.accept()
+            await websocket.close(code=1013)
+            return
+        _active_sessions += 1
+    try:
+        await websocket.accept()
+    except Exception:
+        async with _sessions_lock:
+            _active_sessions -= 1
+        raise
 
     detector: LivenessDetector | None = None
     try:
@@ -200,6 +214,8 @@ async def run_session(
     finally:
         if detector is not None:
             detector.close()
+        async with _sessions_lock:
+            _active_sessions -= 1
 
 
 async def _verdict(recognizer, frame, anchor, threshold, on_passed) -> dict:
