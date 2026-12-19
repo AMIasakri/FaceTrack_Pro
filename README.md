@@ -1,321 +1,508 @@
-# 🎯 FaceTrack Pro
-
-> **AI-powered face recognition attendance system with liveness detection**
+# FaceTrack Pro
 
 [![Python](https://img.shields.io/badge/Python-3.11-blue?logo=python&logoColor=white)](https://www.python.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![InsightFace](https://img.shields.io/badge/InsightFace-0.7.3-orange)](https://github.com/deepinsight/insightface)
-[![MediaPipe](https://img.shields.io/badge/MediaPipe-0.10.18-4285F4?logo=google&logoColor=white)](https://mediapipe.dev/)
-[![Tests](https://img.shields.io/badge/Tests-105%20passed-brightgreen)](tests/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
+[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
+FaceTrack Pro is a server-side attendance platform based on face recognition and liveness checks.
+It combines employee and administrator management, attendance reporting, an internal HR calendar,
+encrypted backups, Docker deployment, audit logs, and role-based access control.
+
+If FaceTrack Pro is useful to you, please consider giving the repository a star. Constructive
+issues and pull requests are welcome.
 
 ---
 
-## 📌 About
+# English
 
-FaceTrack Pro records attendance by recognising faces in the browser. Everything that matters for
-security happens **on the server**: liveness, recognition and the attendance record itself.
+## Purpose
 
-- 🎯 **Face recognition** — InsightFace (ArcFace, 512-dim embeddings used for matching)
-- 🛡️ **Liveness challenge** — blink + a *random* head-turn direction + face sharpness, per connection
-- 🔐 **Admin panel** — individual Owner / HR / Auditor accounts, role checks, audit history
-- 🖼️ **Registration photo** — admins can see the photo a user registered with (optional, deletable)
-- 🧑‍💼 **Safe registration** — liveness → one-time server token → *pending* account → admin approves
-- 🐳 **Docker ready**, ✅ **105 automated tests**
+FaceTrack Pro is designed for internal organizational attendance. Camera frames are processed by
+the server, and the server determines liveness, recognition and attendance outcomes. A browser
+must not be the final security authority.
 
-> ⚠️ The liveness check raises the bar against printed photos and simple replays, but it is
-> software-only (no depth/IR sensor). Do not rely on it alone for high-security use.
+## Main features
 
-## 🚀 Quick start
+- Liveness-assisted enrollment, pending accounts and administrator approval
+- Face-based check-in and check-out
+- Software liveness checks and single-face continuity
+- Administrator dashboard, attendance filters and CSV export
+- Owner, HR and Auditor roles
+- Internal HR calendar, employee leave, company holidays and work schedules
+- Audit history and archive/biometric-removal workflows
+- PostgreSQL and Redis for Docker Compose deployment
+- Encrypted database/photo backups with scheduled retention and restore tools
+- Health and readiness endpoints
+- CI and Docker workflows
 
-**Prerequisites:** Python **3.11**, a webcam. On Windows, `insightface` compiles a small extension, so
-install the *Microsoft C++ Build Tools* first if `pip` complains.
+## Technology stack
+
+| Area | Technology |
+|---|---|
+| Backend | Python 3.11, FastAPI, Pydantic, SQLAlchemy and Alembic |
+| Databases | SQLite for local development; PostgreSQL in Compose |
+| Face recognition | InsightFace and 512-dimensional ArcFace embeddings |
+| Camera/liveness | MediaPipe and OpenCV |
+| Coordination | Redis |
+| Frontend | HTML, CSS and plain JavaScript |
+| Proxy/deployment | Caddy and Docker Compose |
+| Authentication | PBKDF2-SHA256, JWT and TOTP MFA for privileged accounts |
+| Encryption | AES-256-GCM for backups; HTTPS for production |
+| Quality | pytest, Ruff, Black, MyPy and GitHub Actions |
+
+## Request flow
+
+1. The browser starts a liveness session at `/ws/liveness`.
+2. The server processes challenges, face continuity and the resulting embedding.
+3. The server issues a short-lived, one-time enrollment token.
+4. The signup API redeems the token and creates a pending user.
+5. An administrator approves the user.
+6. Check-in/check-out uses `/ws/recognize`.
+7. The server performs matching and records attendance itself.
+8. The duplicate cooldown and server-side authorization rules are applied.
+
+## Run locally
+
+### Prerequisites
+
+- Python 3.11
+- A supported webcam and browser
+- InsightFace, MediaPipe and OpenCV dependencies
+- Microsoft C++ Build Tools may be required on Windows
+- Camera access outside localhost requires HTTPS
+
+### Windows
+
+```powershell
+git clone https://github.com/AMIasakri/FaceTrack_Pro.git
+cd FaceTrack_Pro
+
+python -m venv venv
+.\venv\Scripts\Activate.ps1
+python -m pip install -r requirements-dev.txt
+Copy-Item .env.example .env
+```
+
+Set at least:
+
+```dotenv
+DEBUG=False
+ADMIN_EMAIL=owner@example.com
+ADMIN_PASSWORD=<12+ character password>
+JWT_SECRET_KEY=<random key of at least 32 characters>
+TIMEZONE=Asia/Tehran
+```
+
+`DEBUG=True` and SQLite are suitable for local development, but production must not use debug mode.
+
+```powershell
+python -m alembic upgrade head
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+| Page | URL |
+|---|---|
+| Home | `http://127.0.0.1:8000/static/index.html` |
+| Signup | `http://127.0.0.1:8000/static/signup.html` |
+| Kiosk | `http://127.0.0.1:8000/static/login.html` |
+| Admin | `http://127.0.0.1:8000/static/admin.html` |
+| Health | `http://127.0.0.1:8000/health` |
+| Readiness | `http://127.0.0.1:8000/ready` |
+
+API documentation is enabled only when `DEBUG=True`.
+
+### Linux/macOS
 
 ```bash
 git clone https://github.com/AMIasakri/FaceTrack_Pro.git
 cd FaceTrack_Pro
 
-python -m venv venv
-venv\Scripts\activate            # Windows
-# source venv/bin/activate       # Linux / macOS
-
-pip install -r requirements.txt  # (use requirements-dev.txt to also get pytest/ruff/black/mypy)
-
-copy .env.example .env           # Windows   (Linux/macOS: cp .env.example .env)
-# edit .env: set ADMIN_PASSWORD (min 12 chars) and TIMEZONE
+python3.11 -m venv venv
+source venv/bin/activate
+python -m pip install -r requirements-dev.txt
+cp .env.example .env
 
 alembic upgrade head
-python -m uvicorn app.main:app --reload
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-Open **http://127.0.0.1:8000** (the first start downloads the ~15 MB `buffalo_sc` model).
+## Run with Docker Compose
 
-| Page | URL |
-|---|---|
-| Home | `/static/index.html` (also `/`) |
-| Check in / out | `/static/login.html` |
-| Register | `/static/signup.html` |
-| Admin panel | `/static/admin.html` |
-| API docs (DEBUG only) | `/docs` |
+Configure `.env` and replace all example passwords and secrets with strong, unique values.
 
-The browser only allows camera access on `http://localhost` / `127.0.0.1` or over **HTTPS**.
-
-## 🔄 How it works
-
-1. **Register** – the browser streams frames to `/ws/liveness`. After blink + head turn, the page
-   asks the user to face the camera and hold still while the server captures a sharp profile photo.
-   The server stores the verified face in memory and returns a one-time token. The form posts the
-   token plus name/e-mail/ID to `POST /api/v1/signup`. The account is *pending* until an admin
-   approves it.
-2. **Check in / out** – the browser streams frames to `/ws/recognize`. After the liveness checklist
-   the server checks that the same single face was present all along, matches it against active
-   users and **records the attendance itself** (5-minute duplicate cooldown).
-3. **Admin** – `/static/admin.html`: overview with a 7-day chart, filterable attendance table,
-   user search / approve / disable / delete, and CSV export.
-
-## ⚙️ Configuration (`.env`)
-
-See [`.env.example`](.env.example) for every option. The bootstrap `ADMIN_EMAIL` and
-`ADMIN_PASSWORD` create the first Owner once; after that, administrators are managed in the panel.
-Use a unique password of at least 12 characters.
-
-| Variable | Purpose |
-|---|---|
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | First Owner bootstrap credentials; not used for later admin logins |
-| `JWT_SECRET_KEY` | Token signing key. Empty = random per start |
-| `DATABASE_URL`, `AUTO_CREATE_SCHEMA` | SQLite for local development; production Compose uses PostgreSQL and Alembic |
-| `TIMEZONE` | IANA zone for "today", daily stats, CSV (data is stored in UTC) |
-| `AUTO_APPROVE_SIGNUPS` | `True` skips admin approval |
-| `STORE_FACE_PHOTOS` | `False` = keep only the embedding, no photo is stored |
-| `FACE_SIMILARITY_THRESHOLD` | Match strictness (default 0.5) |
-| `LIVENESS_TEXTURE_MIN`, `LIVENESS_TURN_THRESHOLD` | Tune if your webcam fails the checklist |
-| `DEBUG` | `False` in production: hides `/docs` and refuses weak secrets |
-
-### Administrator roles
-
-| Role | Access |
-|---|---|
-| Owner | All HR and reporting actions, manage administrator accounts, inspect audit history |
-| HR | Approve/manage users, view and export attendance, manage registration photos |
-| Auditor | Read-only dashboard, users, attendance and reports; no profile-photo access |
-
-Each administrator has an individual password. New administrators are created by an Owner and can
-change their password from **My account**. Disabling an account takes effect immediately, and
-changing its password invalidates existing tokens.
-
-To recover an Owner account from a trusted machine, run
-`python scripts/reset_admin_password.py owner@company.example` after configuring the production
-`DATABASE_URL`; the command prompts for a new password and revokes existing sessions.
-
-### Company calendar
-
-Owners and HR staff can use the **Calendar** tab to enter approved leave date ranges for individual
-active employees, maintain company holidays, and edit the weekly schedule. The default work week is
-Saturday through Wednesday, 08:00–14:00 in the configured `TIMEZONE`. Leave records intentionally
-do not collect a reason. The calendar records dates only; it does not yet calculate absences,
-penalties, or automatic account archiving.
-
-## 🔌 API (admin endpoints need `Authorization: Bearer <token>`)
-
-| Method | Path | |
-|---|---|---|
-| POST | `/api/v1/auth/login` | Get an admin token (rate limited) |
-| POST | `/api/v1/signup` | Redeem a liveness token, create a pending user |
-| GET | `/api/v1/admin/stats` | Dashboard numbers |
-| GET | `/api/v1/admin/users?status=&q=&page=` | Users (search, filter, pagination) |
-| PATCH / DELETE | `/api/v1/admin/users/{id}` | Approve / disable / edit / delete |
-| GET | `/api/v1/admin/attendance?date_from=&date_to=&user_id=&check_type=` | Attendance records |
-| GET | `/api/v1/admin/attendance/export.csv` | CSV export |
-| GET / DELETE | `/api/v1/admin/users/{id}/photo` | View / delete the registration photo (admin only) |
-| DELETE | `/api/v1/admin/attendance/{id}` | Delete a record |
-| GET / POST | `/api/v1/admin/admin-accounts` | Owner-only administrator account management |
-| PATCH | `/api/v1/admin/admin-accounts/{id}` | Enable, disable or change an administrator role |
-| GET | `/api/v1/admin/audit-logs` | Owner-only audit history |
-| GET | `/api/v1/admin/calendar` | HR-only leave and holiday entries for a date range |
-| PUT | `/api/v1/admin/calendar/settings` | Update company work days and hours |
-| POST | `/api/v1/admin/calendar/leaves` | Add an HR-managed employee leave entry |
-| DELETE | `/api/v1/admin/calendar/leaves/{id}` | Remove an employee leave entry |
-| POST | `/api/v1/admin/calendar/holidays` | Add a company holiday |
-| DELETE | `/api/v1/admin/calendar/holidays/{id}` | Remove a company holiday |
-| POST | `/api/v1/auth/password` | Change password; invalidates previous tokens |
-| WS | `/ws/liveness`, `/ws/recognize?check_type=check_in\|check_out` | Camera sessions |
-
-## 🧪 Tests & code quality
+From the repository root:
 
 ```bash
-pip install -r requirements-dev.txt
-pytest                      # no camera or model download needed
-ruff check app tests
-black --check app tests
-mypy app --ignore-missing-imports
+cp .env.example .env
+docker compose -f docker/docker-compose.yml --env-file .env up --build
 ```
 
-## 🐳 Docker
+Or:
 
 ```bash
-cp .env.example .env        # set ADMIN_PASSWORD (12+ chars), JWT_SECRET_KEY and POSTGRES_PASSWORD
-# Generate a URL-safe database password: python -c "import secrets; print(secrets.token_hex(32))"
-python scripts/generate_production_secrets.py
 cd docker
 docker compose --env-file ../.env up --build
 ```
 
-Production Compose uses PostgreSQL, runs Alembic migrations before starting the API, persists
-PostgreSQL and application data in volumes, and keeps the API and database ports inside Docker.
-Caddy terminates HTTPS; its ports bind to `PUBLISH_ADDRESS`, which defaults to `127.0.0.1`.
-Local Python development continues to use SQLite.
+Compose includes PostgreSQL, Redis, Caddy, the application and an optional backup service. Do not
+expose PostgreSQL or Redis directly to untrusted networks.
 
-### Company intranet
+For an intranet deployment:
 
-For staff or kiosks on the company network:
+1. Set `DOMAIN` to the organization's internal DNS name.
+2. Set `PUBLISH_ADDRESS` to an approved LAN address.
+3. Restrict 80/443 with host firewall rules.
+4. Configure organization-trusted TLS and browser certificate trust.
+5. Verify `/health` and `/ready` from real staff devices.
+6. Verify camera access and browser behavior on each kiosk.
 
-1. Set `DOMAIN` to the DNS name staff will use and set `PUBLISH_ADDRESS` to the server's fixed
-   private LAN IP (for example `10.20.0.15`), not `0.0.0.0`. Keep the default loopback address for
-   a single-computer installation.
-2. Make the company DNS name resolve to that LAN IP. Configure Caddy with a certificate trusted by
-   the staff browsers; public DNS names can use Caddy's automatic HTTPS when certificate validation
-   is reachable, while private names need a company-trusted certificate authority.
-3. Restrict inbound ports 80 and 443 to the company network using the server firewall. Do not expose
-   the API, PostgreSQL, or Redis ports directly.
-4. Start the stack and verify `https://<DOMAIN>/health` and `https://<DOMAIN>/ready` from a staff
-   device. The browser camera requires HTTPS outside localhost.
+## Backups and restore
 
-The Compose file publishes only the proxy on the selected host address. This configuration still
-needs validation on the company's server, including DNS, certificate trust, firewall rules, and
-camera access from the actual kiosk browsers.
-
-Production Compose defaults to two application workers, PostgreSQL/Redis-backed coordination,
-bounded database pooling, per-IP HTTP limits, a 2 MB HTTP payload ceiling, and a configurable
-WebSocket session ceiling. Keep `DEBUG=False`, set `UVICORN_WORKERS` according to tested CPU/memory
-capacity, and enforce final proxy/TLS/firewall limits at the infrastructure boundary.
-
-## 💾 Encrypted database and photo backups
-
-Backups contain the PostgreSQL database and registration photos, encrypted together with
-AES-256-GCM. The Compose backup service schedules a run at midnight in `TIMEZONE`, retains encrypted
-archives for 90 days, and does not store the encryption key in the archive or repository.
-
-Generate the key once and place it in a protected location outside the repository:
+Combined database/photo backups are encrypted with AES-256-GCM. Keep the key outside Git and retain
+a protected offline copy. If the key is lost, existing backups are unrecoverable.
 
 ```bash
 python scripts/create_backup_key.py /secure/facetrack/backup.key
 install -d -m 700 secrets backups
 install -m 600 /secure/facetrack/backup.key secrets/backup.key
-```
 
-The key is exactly 32 random bytes. Copy it to `secrets/backup.key` for Compose and restrict its file
-permissions to its owner (`chmod 600` on Linux). Configure `BACKUP_UID` and `BACKUP_GID` in `.env`
-to match the key and backup-directory owner when using Compose, and keep a protected offline copy.
-**Losing the key makes every backup unrecoverable.** The application container does not receive the
-key.
-
-With Docker Compose, install the key at `secrets/backup.key`, then start the scheduler profile:
-
-```bash
 docker compose -f docker/docker-compose.yml --env-file .env --profile backup up -d --build
 ```
 
-The backup service reads `data/faces` and writes encrypted archives to `backups/`. For a manual
-backup outside Compose, provide a PostgreSQL `DATABASE_URL` and the key:
+Before a restore, stop application writes and preferably use a recovery copy or controlled restore
+environment. After restore:
+
+- verify database counts;
+- verify photo files;
+- test administrator sign-in;
+- verify migrations;
+- perform a real restore drill.
+
+## Security
+
+Implemented or supported controls include role-based access control, JWT, account/token invalidation,
+TOTP MFA for privileged accounts, PBKDF2-SHA256 passwords, login/HTTP limits, payload limits,
+WebSocket limits, Redis coordination, security headers, CORS/origin checks, audit logs and encrypted
+backups.
+
+Known limitations:
+
+- Software liveness is not certified anti-spoofing and is not equivalent to depth/IR PAD hardware.
+- Face recognition must not be treated as sole proof for high-stakes attendance.
+- The application should run behind a trusted reverse proxy/firewall and should not be directly
+  exposed to untrusted networks.
+- Trusted proxy and forwarded-header handling must match the deployment topology.
+- MFA recovery, session inventory/revocation and kiosk ticket binding require further hardening.
+- Independent penetration testing, load testing, restore drills, DNS/TLS/firewall verification,
+  camera/kiosk validation and monitoring are required for production assurance.
+- Biometric data is sensitive personal data. Consent, notice, retention, access control and local
+  legal/privacy obligations must be addressed.
+
+## Tests and quality
 
 ```bash
-DATABASE_URL="postgresql+psycopg://user:DB_PASSWORD@db:5432/facetrack" \
-  python scripts/backup_database.py --key-file /secure/facetrack/backup.key
+python -m pip install -r requirements-dev.txt
+pytest tests/ -q
+ruff check app tests migrations
+black --check app tests migrations
+mypy app --ignore-missing-imports
+alembic upgrade head
+alembic check
 ```
 
-Restore only after stopping application writes and taking a fresh backup. For a Compose restore,
-keep the healthy database running, stop the application and scheduler, then run the one-off backup
-image with read/write photo access:
+GitHub Actions workflows are in `.github/workflows/`. Passing unit tests is not a substitute for
+independent penetration testing or real environment validation.
 
-```bash
-docker compose -f docker/docker-compose.yml --env-file .env stop facetrack backup
-docker compose -f docker/docker-compose.yml --env-file .env --profile restore run --rm \
-  restore scripts/restore_database.py \
-  /app/backups/facetrack-YYYYMMDD-HHMMSS-ffffff.ftbak \
-  --key-file /run/secrets/backup_key --photos-dir /app/data/faces --confirm RESTORE
-docker compose -f docker/docker-compose.yml --env-file .env start facetrack backup
-```
+## Project structure
 
-The restore validates the encryption authentication tag and archive paths before it replaces the
-database, and stages photos before swapping them into place. Store archives off-host as well, and
-perform a real restore drill before relying on backups in production. Linux hosts must set
-`BACKUP_UID` and `BACKUP_GID` to an account that can read the key and photos and write `backups/`.
-
-## 🔄 SQLite to PostgreSQL migration
-
-Take a fresh backup, stop writes, and dry-run the migration:
-
-```bash
-python scripts/migrate_sqlite_to_postgres.py \
-  --source sqlite:///./data/facetrack.db \
-  --target "postgresql+psycopg://facetrack:DB_PASSWORD@127.0.0.1:5432/facetrack" \
-  --dry-run
-```
-
-Run the migration with explicit confirmation:
-
-```bash
-python scripts/migrate_sqlite_to_postgres.py \
-  --source sqlite:///./data/facetrack.db \
-  --target "postgresql+psycopg://facetrack:DB_PASSWORD@127.0.0.1:5432/facetrack" \
-  --copy-photos \
-  --confirm MIGRATE
-```
-
-The migration is idempotent and preserves source IDs where possible. It does not delete the SQLite
-database or existing PostgreSQL data. Verify counts and sign in with the migrated admin accounts
-before routing production kiosks to PostgreSQL.
-
-## 🛡️ Security notes & limitations
-
-- `/health` is a liveness check; `/ready` checks PostgreSQL/SQLite and configured Redis before
-  sending traffic. Monitor `/ready` for service availability without exposing connection details.
-
-- Use the included Redis service for shared enrollment, login and attendance coordination.
-  Set `REDIS_PASSWORD` and keep Redis on the private Docker network. Local SQLite development
-  uses the existing in-memory implementations and should remain single-process.
-- Behind a reverse proxy, configure trusted client IP handling at the proxy/network layer; do not
-  blindly trust forwarded IP headers from clients.
-- Deleting a user permanently deletes their embedding, photo and attendance history.
-- Archiving a user removes their embedding and registration photo but keeps their identity and
-  attendance history. Archived users are excluded from recognition and cannot be reactivated from
-  the user editor.
-- Registration photos (`data/faces/<id>.jpg`, max 480 px) are only served to admins and never as static files. Set `STORE_FACE_PHOTOS=False` to store no photos; users registered before this feature have none.
-- Biometric data is personal data: get consent and follow your local regulations.
-- Liveness is software-only and is not certified anti-spoofing. Do not treat it as sole proof for
-  high-stakes attendance without a separate approved PAD/hardware or human-verification control.
-- Company use needs an approved biometric-data purpose, notice/consent process, retention schedule,
-  access review and backup/restore procedure. These depend on local law and company policy.
-
-## 📁 Project structure
-
-```
+```text
 app/
-  api/        auth, signup, admin, ws_session (shared), liveness_ws, recognize_ws, deps
-  core/       face_recognition, liveness, security, time_utils
-  models/     users, attendance, admins, company calendar
-  services/   matching, attendance, enrollment, admin accounts
-  schemas/    API request and response schemas
-  db/         database connection and sessions
-  config.py   environment-based application settings
-  main.py     FastAPI application
-frontend/     index, login (check-in), signup, admin  + styles.css, common.js, liveness-client.js
-migrations/   Alembic schema history
-tests/        tests          scripts/  CLI tools      docker/  Dockerfile + compose
+  api/        authentication, signup, admin and WebSocket endpoints
+  core/       face recognition, liveness, security, MFA and limits
+  db/         database engine and sessions
+  models/     users, attendance, administrators and calendar
+  services/   attendance, matching, photos and admin accounts
+  schemas/    API validation
+frontend/     browser pages and scripts
+migrations/   Alembic revisions
+scripts/      backup, restore, migration and operations tools
+tests/        automated tests
+docker/       Docker, Compose and Caddy configuration
 ```
 
-## 📄 License
+## Improvement suggestions
 
-This project is licensed under the MIT License. See [LICENSE](LICENSE).
+1. Complete MFA recovery, passkeys/WebAuthn and session inventory/revoke.
+2. Add shared, load-aware WebSocket quotas and short-lived kiosk tickets.
+3. Add independent penetration testing, SAST/SCA, container scanning and release gates.
+4. Add monitoring, alerts, SIEM integration, audit retention and incident response.
+5. Automate and routinely test off-host backup/restore drills.
+6. Run real load tests and tune worker/pool/cache settings.
+7. Use hardware-assisted liveness/PAD or human verification for high-risk use cases.
+8. Implement consent/privacy, retention and export/delete workflows.
+9. Add HA, DR redundancy and documented RTO/RPO.
+10. Add signed release artifacts, SBOM/provenance and immutable CI dependencies.
 
-## 🚀 Releases
+If this project is useful to you, please give it a star. Constructive issues and pull requests are
+welcome.
 
-Push a semantic version tag to publish a Docker image and GitHub Release:
+## License
+
+Licensed under the MIT License. See [LICENSE](LICENSE).
+
+## Releases
 
 ```bash
 git tag v0.3.0
 git push origin v0.3.0
 ```
 
-The release workflow validates Docker Compose, starts PostgreSQL/Redis/Caddy, checks `/health`,
-publishes `ghcr.io/AMIasakri/FaceTrack_Pro`, and creates GitHub release notes. The workflow is
-defined in [`.github/workflows/release.yml`](.github/workflows/release.yml).
+Before publishing, review `.github/workflows/release.yml`.
+
+---
+
+# فارسی
+
+## هدف
+
+FaceTrack Pro برای حضور و غیاب سازمانی و داخلی طراحی شده است. فریم‌های دوربین توسط سرور پردازش
+می‌شوند و سرور، liveness، تشخیص چهره و نتیجه‌ی حضور را تعیین می‌کند. مرورگر نباید مرجع نهایی امنیت
+باشد.
+
+## امکانات اصلی
+
+- ثبت‌نام با liveness، حساب pending و تأیید ادمین
+- ثبت ورود و خروج با چهره
+- liveness نرم‌افزاری و continuity تک‌چهره در جلسه
+- داشبورد ادمین، فیلتر حضور و خروج CSV
+- نقش‌های Owner، HR و Auditor
+- تقویم داخلی HR، مرخصی کارمند، تعطیلات شرکت و ساعت کاری
+- تاریخچه‌ی audit و فرآیندهای آرشیو/حذف داده‌ی بیومتریک
+- PostgreSQL و Redis برای Docker Compose
+- بکاپ رمزگذاری‌شده‌ی دیتابیس و عکس، نگهداری زمان‌بندی‌شده و ابزار restore
+- health و readiness endpoint
+- CI و Docker workflow
+
+## فناوری‌ها
+
+| بخش | فناوری |
+|---|---|
+| Backend | Python 3.11، FastAPI، Pydantic، SQLAlchemy و Alembic |
+| دیتابیس | SQLite برای development؛ PostgreSQL در Compose |
+| تشخیص چهره | InsightFace و embeddingهای ArcFace 512 بعدی |
+| دوربین/liveness | MediaPipe و OpenCV |
+| هماهنگی | Redis |
+| Frontend | HTML، CSS و JavaScript خالص |
+| Proxy/استقرار | Caddy و Docker Compose |
+| احراز هویت | PBKDF2-SHA256، JWT و TOTP MFA برای حساب‌های privileged |
+| رمزگذاری | AES-256-GCM برای بکاپ؛ HTTPS برای production |
+| کیفیت | pytest، Ruff، Black، MyPy و GitHub Actions |
+
+## روند درخواست‌ها
+
+1. مرورگر یک liveness session در `/ws/liveness` شروع می‌کند.
+2. سرور چالش‌ها، continuity چهره و embedding حاصل را پردازش می‌کند.
+3. سرور یک enrollment token کوتاه‌عمر و یکبارمصرف صادر می‌کند.
+4. signup API این token را redeem می‌کند و یک کاربر pending ایجاد می‌کند.
+5. ادمین کاربر را تأیید می‌کند.
+6. check-in/check-out از `/ws/recognize` استفاده می‌کند.
+7. سرور matching را انجام می‌دهد و رکورد حضور را ثبت می‌کند.
+8. cooldown تکراری و authorization سمت سرور اعمال می‌شوند.
+
+## اجرای local
+
+### پیش‌نیازها
+
+- Python 3.11
+- دوربین و مرورگر پشتیبانی‌شده
+- وابستگی‌های InsightFace، MediaPipe و OpenCV
+- Microsoft C++ Build Tools در صورت نیاز روی Windows
+- دسترسی دوربین خارج از localhost نیازمند HTTPS است
+
+### Windows
+
+```powershell
+git clone https://github.com/AMIasakri/FaceTrack_Pro.git
+cd FaceTrack_Pro
+
+python -m venv venv
+.\venv\Scripts\Activate.ps1
+python -m pip install -r requirements-dev.txt
+Copy-Item .env.example .env
+```
+
+حداقل تنظیمات:
+
+```dotenv
+DEBUG=False
+ADMIN_EMAIL=owner@example.com
+ADMIN_PASSWORD=<رمز حداقل ۱۲ کاراکتری>
+JWT_SECRET_KEY=<کلید تصادفی حداقل ۳۲ کاراکتری>
+TIMEZONE=Asia/Tehran
+```
+
+برای development می‌توان از `DEBUG=True` و SQLite استفاده کرد، اما production نباید debug باشد.
+
+```powershell
+python -m alembic upgrade head
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+| صفحه | آدرس |
+|---|---|
+| صفحه اصلی | `http://127.0.0.1:8000/static/index.html` |
+| ثبت‌نام | `http://127.0.0.1:8000/static/signup.html` |
+| کیوسک | `http://127.0.0.1:8000/static/login.html` |
+| ادمین | `http://127.0.0.1:8000/static/admin.html` |
+| Health | `http://127.0.0.1:8000/health` |
+| Readiness | `http://127.0.0.1:8000/ready` |
+
+API documentation فقط در حالت `DEBUG=True` فعال است.
+
+### Linux/macOS
+
+```bash
+git clone https://github.com/AMIasakri/FaceTrack_Pro.git
+cd FaceTrack_Pro
+
+python3.11 -m venv venv
+source venv/bin/activate
+python -m pip install -r requirements-dev.txt
+cp .env.example .env
+
+alembic upgrade head
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+## اجرای Docker Compose
+
+فایل `.env` را تنظیم کنید و تمام passwordها و secretهای نمونه را با مقادیر تصادفی و قدرتمند جایگزین
+کنید.
+
+از root مخزن:
+
+```bash
+cp .env.example .env
+docker compose -f docker/docker-compose.yml --env-file .env up --build
+```
+
+یا:
+
+```bash
+cd docker
+docker compose --env-file ../.env up --build
+```
+
+Compose شامل PostgreSQL، Redis، Caddy، application و سرویس اختیاری backup است. PostgreSQL و Redis
+نباید مستقیماً به شبکه‌های ناامن expose شوند.
+
+برای استقرار intranet:
+
+1. `DOMAIN` را روی DNS سازمان تنظیم کنید.
+2. `PUBLISH_ADDRESS` را روی یک LAN address تأییدشده قرار دهید.
+3. پورت‌های 80/443 را با firewall میزبان محدود کنید.
+4. TLS مورد اعتماد سازمان و certificate trust مرورگرها را تنظیم کنید.
+5. `/health` و `/ready` را از دستگاه‌های واقعی کارکنان تست کنید.
+6. دسترسی دوربین و رفتار مرورگر را روی هر کیوسک بررسی کنید.
+
+## بکاپ و restore
+
+بکاپ ترکیبی دیتابیس و عکس‌ها با AES-256-GCM رمزگذاری می‌شود. کلید را خارج از Git نگهداری کنید و
+یک copy آفلاین محافظت‌شده داشته باشید. در صورت از دست رفتن کلید، بکاپ‌های موجود قابل بازیابی نیستند.
+
+```bash
+python scripts/create_backup_key.py /secure/facetrack/backup.key
+install -d -m 700 secrets backups
+install -m 600 /secure/facetrack/backup.key secrets/backup.key
+
+docker compose -f docker/docker-compose.yml --env-file .env --profile backup up -d --build
+```
+
+پیش از restore، writes application را متوقف کنید و ترجیحاً از copy بازیابی یا environment کنترل‌شده
+استفاده کنید. پس از restore:
+
+- تعداد رکوردهای دیتابیس را بررسی کنید؛
+- فایل‌های عکس را بررسی کنید؛
+- ورود ادمین را تست کنید؛
+- migrationها را تأیید کنید؛
+- یک restore drill واقعی انجام دهید.
+
+## امنیت
+
+کنترل‌های پیاده‌شده یا پشتیبانی‌شده شامل RBAC، JWT، invalidation حساب/token، TOTP MFA برای
+حساب‌های privileged، PBKDF2-SHA256، login/HTTP limit، payload limit، WebSocket limit، هماهنگی
+Redis، security header، CORS/origin check، audit log و بکاپ رمزگذاری‌شده است.
+
+محدودیت‌های شناخته‌شده:
+
+- liveness نرم‌افزاری معادل anti-spoofing certified یا hardware PAD نیست.
+- تشخیص چهره نباید sole proof برای حضورهای حساس باشد.
+- application باید پشت reverse proxy/firewall قابل اعتماد اجرا شود و نباید مستقیماً به شبکه‌های
+  ناامن expose شود.
+- trusted proxy و forwarded-headerها باید مطابق topology deployment تنظیم شوند.
+- MFA recovery، session inventory/revoke و kiosk ticket binding نیاز به سخت‌گیری بیشتر دارند.
+- penetration test مستقل، load test، restore drill، بررسی DNS/TLS/firewall، تست دوربین/کیوسک و
+  monitoring برای production assurance الزامی است.
+- داده‌ی بیومتریک داده‌ی personal حساس است؛ consent، notice، retention، access control و قوانین
+  حریم خصوصی محل استفاده باید رعایت شوند.
+
+## تست و کیفیت
+
+```bash
+python -m pip install -r requirements-dev.txt
+pytest tests/ -q
+ruff check app tests migrations
+black --check app tests migrations
+mypy app --ignore-missing-imports
+alembic upgrade head
+alembic check
+```
+
+GitHub Actions workflowها در `.github/workflows/` قرار دارند. پاس شدن unit test جای penetration
+test یا validation محیط واقعی را نمی‌گیرد.
+
+## ساختار پروژه
+
+```text
+app/
+  api/        authentication, signup, admin و WebSocket
+  core/       تشخیص چهره، liveness، امنیت، MFA و limit
+  db/         database engine و session
+  models/     users, attendance, administrators و calendar
+  services/   attendance, matching, photos و admin accounts
+  schemas/    اعتبارسنجی API
+frontend/     صفحات و اسکریپت‌های مرورگر
+migrations/   revisions Alembic
+scripts/      backup, restore, migration و ابزار عملیات
+tests/        تست‌های خودکار
+docker/       Docker, Compose و Caddy
+```
+
+## پیشنهادهای بهبود
+
+1. تکمیل MFA recovery، passkey/WebAuthn و session inventory/revoke.
+2. shared و load-aware quota برای WebSocket و short-lived kiosk ticket.
+3. penetration test مستقل، SAST/SCA، container scanning و release gate.
+4. monitoring، alert، SIEM، audit retention و incident response.
+5. restore drill اتوماتیک و بکاپ off-host.
+6. load test واقعی و tune کردن worker/pool/cache.
+7. hardware-assisted liveness/PAD یا human verification برای موارد حساس.
+8. workflow consent/privacy، retention و export/delete.
+9. HA، DR redundancy و RTO/RPO مستند.
+10. signed release artifact، SBOM/provenance و immutable CI dependency.
+
+اگر پروژه برایتان مفید است، لطفاً به مخزن ستاره بدهید. Issue و pull requestهای سازنده خوش‌آمد هستند.
+
+## مجوز
+
+این پروژه تحت مجوز MIT منتشر شده است. برای جزئیات به [LICENSE](LICENSE) مراجعه کنید.
+
+## Releases
+
+```bash
+git tag v0.3.0
+git push origin v0.3.0
+```
+
+پیش از publish، `.github/workflows/release.yml` را بررسی کنید.
